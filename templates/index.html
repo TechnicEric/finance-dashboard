@@ -1,0 +1,126 @@
+{% extends "base.html" %}
+{% block content %}
+
+<div class="stat-grid">
+  <div class="stat" style="border-color: #6366f1;">
+    <div class="label">Net Worth</div>
+    <div class="value big accent">
+      {% if latest.net_worth %}
+        ${{ "{:,.0f}".format(latest.net_worth) }}
+      {% else %}—{% endif %}
+    </div>
+    {% if latest.date %}
+    <div class="hint">as of {{ latest.date[:7] }}</div>
+    {% endif %}
+  </div>
+
+  <div class="stat">
+    <div class="label">Month Change</div>
+    <div class="value {% if change and change >= 0 %}positive{% elif change %}negative{% endif %}">
+      {% if change is not none %}
+        {{ "+" if change >= 0 else "" }}${{ "{:,.0f}".format(change) }}
+      {% else %}—{% endif %}
+    </div>
+    <div class="hint">vs prior month</div>
+  </div>
+
+  <div class="stat">
+    <div class="label">Salary</div>
+    <div class="value accent2">
+      {% if latest.salary %}
+        ${{ "{:,.0f}".format(latest.salary) }}/yr
+      {% else %}—{% endif %}
+    </div>
+  </div>
+
+  <div class="stat">
+    <div class="label">Rent</div>
+    <div class="value">
+      {% if latest.rent %}
+        ${{ "{:,.0f}".format(latest.rent) }}/mo
+      {% else %}—{% endif %}
+    </div>
+  </div>
+</div>
+
+<div class="card">
+  <h2>Net Worth Over Time</h2>
+  <div class="chart-container" id="nw-chart"></div>
+</div>
+
+<div class="card">
+  <h2>Current Account Breakdown</h2>
+  <div class="chart-container" id="breakdown-chart"></div>
+</div>
+
+<div class="card">
+  <h2>Latest Balances — {{ latest.date[:7] if latest.date else "—" }}</h2>
+  <div class="stat-grid" style="margin-bottom:0">
+    {% for key in accounts %}
+      {% set val = latest.get(key) %}
+      {% if val is not none %}
+      <div class="stat">
+        <div class="label">{{ account_labels[key] }}</div>
+        <div class="value" style="font-size:1.1rem">${{ "{:,.0f}".format(val) }}</div>
+      </div>
+      {% endif %}
+    {% endfor %}
+  </div>
+</div>
+
+<script>
+const chartData = {{ chart_data | safe }};
+const breakdown = {{ breakdown | safe }};
+
+// Net worth line chart
+Plotly.newPlot('nw-chart', [{
+  x: chartData.dates,
+  y: chartData.net_worths,
+  type: 'scatter',
+  mode: 'lines',
+  fill: 'tozeroy',
+  line: { color: '#6366f1', width: 2.5 },
+  fillcolor: 'rgba(99,102,241,0.12)',
+  hovertemplate: '<b>%{x}</b><br>$%{y:,.0f}<extra></extra>',
+}], {
+  paper_bgcolor: 'transparent',
+  plot_bgcolor: 'transparent',
+  margin: { t: 16, l: 70, r: 16, b: 48 },
+  xaxis: {
+    gridcolor: '#2a2d3a',
+    tickfont: { color: '#94a3b8', size: 11 },
+    linecolor: '#2a2d3a',
+  },
+  yaxis: {
+    gridcolor: '#2a2d3a',
+    tickfont: { color: '#94a3b8', size: 11 },
+    tickprefix: '$',
+    tickformat: ',.0f',
+  },
+  font: { family: '-apple-system, sans-serif' },
+}, { responsive: true, displayModeBar: false });
+
+// Breakdown donut
+const labels = Object.keys(breakdown);
+const values = Object.values(breakdown);
+const colors = ['#6366f1','#22d3ee','#22c55e','#f59e0b','#ec4899','#8b5cf6','#14b8a6','#f97316'];
+
+Plotly.newPlot('breakdown-chart', [{
+  labels,
+  values,
+  type: 'pie',
+  hole: 0.52,
+  marker: { colors: colors.slice(0, labels.length) },
+  textinfo: 'label+percent',
+  textfont: { color: '#e2e8f0', size: 12 },
+  hovertemplate: '<b>%{label}</b><br>$%{value:,.0f}<br>%{percent}<extra></extra>',
+}], {
+  paper_bgcolor: 'transparent',
+  plot_bgcolor: 'transparent',
+  margin: { t: 16, l: 16, r: 16, b: 16 },
+  showlegend: false,
+  font: { family: '-apple-system, sans-serif' },
+  height: 320,
+}, { responsive: true, displayModeBar: false });
+</script>
+{% endblock %}

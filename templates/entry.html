@@ -1,0 +1,91 @@
+{% extends "base.html" %}
+{% block content %}
+
+<div class="card">
+  <h2>Add Monthly Snapshot</h2>
+
+  {% if error %}
+  <div class="error">{{ error }}</div>
+  {% endif %}
+
+  <form method="POST">
+    <div class="form-grid">
+      <div class="field">
+        <label>Month (YYYY-MM) *</label>
+        <input type="text" name="date" placeholder="2026-06" value="{{ prefill_date }}" required>
+      </div>
+      <div class="field">
+        <label>Salary (annual)</label>
+        <input type="text" name="salary" placeholder="{{ latest.salary | int if latest.salary else '' }}">
+      </div>
+      <div class="field">
+        <label>Rent (monthly)</label>
+        <input type="text" name="rent" placeholder="{{ latest.rent | int if latest.rent else '' }}">
+      </div>
+      <div class="field">
+        <label>Career Label</label>
+        <input type="text" name="career_label" placeholder="e.g. Promoted to Senior">
+        <div class="hint">Optional — marks a career milestone on charts</div>
+      </div>
+    </div>
+
+    <div style="border-top: 1px solid #2a2d3a; margin: 24px 0;"></div>
+    <h2 style="margin-bottom:16px">Account Balances</h2>
+
+    <div class="form-grid">
+      {% for key in accounts %}
+      <div class="field">
+        <label>{{ account_labels[key] }}</label>
+        <input type="text" name="{{ key }}"
+               placeholder="{{ '$' + '{:,.0f}'.format(latest.get(key)) if latest.get(key) else '0' }}">
+      </div>
+      {% endfor %}
+    </div>
+
+    <div style="border-top: 1px solid #2a2d3a; margin: 24px 0;"></div>
+    <div class="field" style="max-width:280px">
+      <label>Net Worth (leave blank to auto-sum)</label>
+      <input type="text" name="net_worth" placeholder="auto-calculated">
+      <div class="hint">If left blank, the sum of all account balances above is used.</div>
+    </div>
+
+    <button type="submit">Save Snapshot</button>
+  </form>
+</div>
+
+<script>
+// Auto-calculate net worth from account fields
+const accountFields = {{ accounts | tojson }};
+const netWorthInput = document.querySelector('input[name="net_worth"]');
+
+function recalc() {
+  if (netWorthInput.value.trim()) return; // user entered manually
+  let total = 0;
+  for (const name of accountFields) {
+    const el = document.querySelector(`input[name="${name}"]`);
+    const val = parseFloat((el?.value || '').replace(/[$,]/g, '')) || 0;
+    total += val;
+  }
+  if (total > 0) {
+    netWorthInput.placeholder = '$' + total.toLocaleString('en-US', {maximumFractionDigits: 0});
+  }
+}
+
+// Save auto-sum into field on submit if blank
+document.querySelector('form').addEventListener('submit', function() {
+  if (!netWorthInput.value.trim()) {
+    let total = 0;
+    for (const name of accountFields) {
+      const el = document.querySelector(`input[name="${name}"]`);
+      const val = parseFloat((el?.value || '').replace(/[$,]/g, '')) || 0;
+      total += val;
+    }
+    if (total > 0) netWorthInput.value = total.toFixed(2);
+  }
+});
+
+for (const name of accountFields) {
+  document.querySelector(`input[name="${name}"]`)?.addEventListener('input', recalc);
+}
+</script>
+{% endblock %}
