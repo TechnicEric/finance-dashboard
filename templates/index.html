@@ -4,19 +4,17 @@
 <div class="stat-grid">
   <div class="stat" style="border-color: #6366f1;">
     <div class="label">Net Worth</div>
-    <div class="value big accent">
-      {% if latest.net_worth %}
-        ${{ "{:,.0f}".format(latest.net_worth) }}
-      {% else %}—{% endif %}
+    <div class="value big accent" id="stat-networth">
+      {% if latest.net_worth %}${{ "{:,.0f}".format(latest.net_worth) }}{% else %}—{% endif %}
     </div>
-    {% if latest.date %}
-    <div class="hint">as of {{ latest.date[:7] }}</div>
-    {% endif %}
+    <div class="hint" id="stat-networth-date">
+      {% if latest.date %}as of {{ latest.date[:7] }}{% endif %}
+    </div>
   </div>
 
   <div class="stat">
     <div class="label">Month Change</div>
-    <div class="value {% if change and change >= 0 %}positive{% elif change %}negative{% endif %}">
+    <div class="value {% if change and change >= 0 %}positive{% elif change %}negative{% endif %}" id="stat-change">
       {% if change is not none %}
         {{ "+" if change >= 0 else "" }}${{ "{:,.0f}".format(change) }}
       {% else %}—{% endif %}
@@ -26,19 +24,15 @@
 
   <div class="stat">
     <div class="label">Salary</div>
-    <div class="value accent2">
-      {% if latest.salary %}
-        ${{ "{:,.0f}".format(latest.salary) }}/yr
-      {% else %}—{% endif %}
+    <div class="value accent2" id="stat-salary">
+      {% if latest.salary %}${{ "{:,.0f}".format(latest.salary) }}/yr{% else %}—{% endif %}
     </div>
   </div>
 
   <div class="stat">
     <div class="label">Rent</div>
-    <div class="value">
-      {% if latest.rent %}
-        ${{ "{:,.0f}".format(latest.rent) }}/mo
-      {% else %}—{% endif %}
+    <div class="value" id="stat-rent">
+      {% if latest.rent %}${{ "{:,.0f}".format(latest.rent) }}/mo{% else %}—{% endif %}
     </div>
   </div>
 </div>
@@ -46,16 +40,17 @@
 <div class="card">
   <h2>Net Worth Over Time</h2>
   <div class="chart-container" id="nw-chart"></div>
+  <div class="hint" style="margin-top:8px;text-align:center">Click any point to explore that month</div>
 </div>
 
 <div class="card">
-  <h2>Current Account Breakdown</h2>
+  <h2 id="breakdown-heading">Account Breakdown — {{ latest.date[:7] if latest.date else "—" }}</h2>
   <div class="chart-container" id="breakdown-chart"></div>
 </div>
 
 <div class="card">
-  <h2>Latest Balances — {{ latest.date[:7] if latest.date else "—" }}</h2>
-  <div class="stat-grid" style="margin-bottom:0">
+  <h2 id="balances-heading">Balances — {{ latest.date[:7] if latest.date else "—" }}</h2>
+  <div class="stat-grid" style="margin-bottom:0" id="balances-grid">
     {% for key in accounts %}
       {% set val = latest.get(key) %}
       {% if val is not none %}
@@ -70,47 +65,76 @@
 
 <script>
 const chartData = {{ chart_data | safe }};
-const breakdown = {{ breakdown | safe }};
+const allData   = {{ all_data | safe }};
 
-// Net worth line chart
-Plotly.newPlot('nw-chart', [{
-  x: chartData.dates,
-  y: chartData.net_worths,
-  type: 'scatter',
-  mode: 'lines',
-  fill: 'tozeroy',
-  line: { color: '#6366f1', width: 2.5 },
-  fillcolor: 'rgba(99,102,241,0.12)',
-  hovertemplate: '<b>%{x}</b><br>$%{y:,.0f}<extra></extra>',
-}], {
+const ACCOUNTS = ['checking','saving','k401','roth','hsa','robinhood','crypto','car'];
+const LABELS   = {
+  checking:'Checking', saving:'Savings', k401:'401(k)', roth:'Roth IRA',
+  hsa:'HSA', robinhood:'Robinhood', crypto:'Crypto', car:'Car',
+};
+const COLORS = {
+  checking:'#6366f1', saving:'#22d3ee', k401:'#22c55e', roth:'#f59e0b',
+  hsa:'#ec4899', robinhood:'#8b5cf6', crypto:'#14b8a6', car:'#f97316',
+};
+
+function fmt(n) {
+  return n != null ? '$' + Math.round(n).toLocaleString('en-US') : '—';
+}
+
+// Build index: YYYY-MM -> allData index
+const byDate = {};
+allData.forEach((snap, i) => { byDate[snap.date.substring(0, 7)] = i; });
+
+// ── Line chart ──────────────────────────────────────────────────────────────
+Plotly.newPlot('nw-chart', [
+  {
+    x: chartData.dates,
+    y: chartData.net_worths,
+    type: 'scatter',
+    mode: 'lines+markers',
+    fill: 'tozeroy',
+    line: { color: '#6366f1', width: 2.5 },
+    marker: { color: '#6366f1', size: 5, opacity: 0.7 },
+    fillcolor: 'rgba(99,102,241,0.12)',
+    hovertemplate: '<b>%{x}</b><br>$%{y:,.0f}<extra></extra>',
+  },
+  {
+    // Selected-point highlight — starts empty
+    x: [], y: [],
+    type: 'scatter',
+    mode: 'markers',
+    marker: { color: '#fff', size: 10, line: { color: '#6366f1', width: 2.5 } },
+    hoverinfo: 'skip',
+    showlegend: false,
+  }
+], {
   paper_bgcolor: 'transparent',
   plot_bgcolor: 'transparent',
   margin: { t: 16, l: 70, r: 16, b: 48 },
-  xaxis: {
-    gridcolor: '#2a2d3a',
-    tickfont: { color: '#94a3b8', size: 11 },
-    linecolor: '#2a2d3a',
-  },
-  yaxis: {
-    gridcolor: '#2a2d3a',
-    tickfont: { color: '#94a3b8', size: 11 },
-    tickprefix: '$',
-    tickformat: ',.0f',
-  },
+  xaxis: { gridcolor: '#2a2d3a', tickfont: { color: '#94a3b8', size: 11 }, linecolor: '#2a2d3a' },
+  yaxis: { gridcolor: '#2a2d3a', tickfont: { color: '#94a3b8', size: 11 }, tickprefix: '$', tickformat: ',.0f' },
   font: { family: '-apple-system, sans-serif' },
 }, { responsive: true, displayModeBar: false });
 
-// Breakdown donut
-const labels = Object.keys(breakdown);
-const values = Object.values(breakdown);
-const colors = ['#6366f1','#22d3ee','#22c55e','#f59e0b','#ec4899','#8b5cf6','#14b8a6','#f97316'];
+document.getElementById('nw-chart').style.cursor = 'pointer';
+
+// ── Breakdown donut (initialised from latest snapshot) ───────────────────────
+function buildBreakdown(snap) {
+  const labels = [], values = [], colors = [];
+  ACCOUNTS.forEach(key => {
+    const val = snap[key];
+    if (val != null && val > 0) { labels.push(LABELS[key]); values.push(val); colors.push(COLORS[key]); }
+  });
+  return { labels, values, colors };
+}
+
+const initSnap = allData.length ? allData[allData.length - 1] : {};
+const { labels: iL, values: iV, colors: iC } = buildBreakdown(initSnap);
 
 Plotly.newPlot('breakdown-chart', [{
-  labels,
-  values,
-  type: 'pie',
-  hole: 0.52,
-  marker: { colors: colors.slice(0, labels.length) },
+  labels: iL, values: iV,
+  type: 'pie', hole: 0.52,
+  marker: { colors: iC },
   textinfo: 'label+percent',
   textfont: { color: '#e2e8f0', size: 12 },
   hovertemplate: '<b>%{label}</b><br>$%{value:,.0f}<br>%{percent}<extra></extra>',
@@ -122,5 +146,67 @@ Plotly.newPlot('breakdown-chart', [{
   font: { family: '-apple-system, sans-serif' },
   height: 320,
 }, { responsive: true, displayModeBar: false });
+
+// ── Update all panels for a selected month ───────────────────────────────────
+function updateForMonth(idx) {
+  const snap = allData[idx];
+  const prev = idx > 0 ? allData[idx - 1] : null;
+  const dateLabel = snap.date.substring(0, 7);
+
+  // Stat cards
+  document.getElementById('stat-networth').textContent = fmt(snap.net_worth);
+  document.getElementById('stat-networth-date').textContent = 'as of ' + dateLabel;
+
+  const change = snap.net_worth != null && prev?.net_worth != null
+    ? snap.net_worth - prev.net_worth : null;
+  const changeEl = document.getElementById('stat-change');
+  changeEl.textContent = change != null ? (change >= 0 ? '+' : '') + fmt(change) : '—';
+  changeEl.className = 'value' + (change == null ? '' : change >= 0 ? ' positive' : ' negative');
+
+  document.getElementById('stat-salary').textContent = snap.salary ? fmt(snap.salary) + '/yr' : '—';
+  document.getElementById('stat-rent').textContent   = snap.rent   ? fmt(snap.rent)   + '/mo' : '—';
+
+  // Headings
+  document.getElementById('breakdown-heading').textContent = 'Account Breakdown — ' + dateLabel;
+  document.getElementById('balances-heading').textContent  = 'Balances — ' + dateLabel;
+
+  // Donut
+  const { labels, values, colors } = buildBreakdown(snap);
+  Plotly.react('breakdown-chart', [{
+    labels, values,
+    type: 'pie', hole: 0.52,
+    marker: { colors },
+    textinfo: 'label+percent',
+    textfont: { color: '#e2e8f0', size: 12 },
+    hovertemplate: '<b>%{label}</b><br>$%{value:,.0f}<br>%{percent}<extra></extra>',
+  }], {
+    paper_bgcolor: 'transparent', plot_bgcolor: 'transparent',
+    margin: { t: 16, l: 16, r: 16, b: 16 },
+    showlegend: false, font: { family: '-apple-system, sans-serif' }, height: 320,
+  });
+
+  // Balances grid
+  const grid = document.getElementById('balances-grid');
+  grid.innerHTML = '';
+  ACCOUNTS.forEach(key => {
+    const val = snap[key];
+    if (val != null) {
+      const div = document.createElement('div');
+      div.className = 'stat';
+      div.innerHTML = `<div class="label">${LABELS[key]}</div><div class="value" style="font-size:1.1rem">${fmt(val)}</div>`;
+      grid.appendChild(div);
+    }
+  });
+
+  // Highlight marker on line chart
+  Plotly.restyle('nw-chart', { x: [[dateLabel]], y: [[snap.net_worth]] }, 1);
+}
+
+// ── Click handler ─────────────────────────────────────────────────────────────
+document.getElementById('nw-chart').on('plotly_click', function(data) {
+  const pt = data.points[0];
+  if (pt.curveNumber !== 0) return;
+  updateForMonth(pt.pointNumber);
+});
 </script>
 {% endblock %}

@@ -75,6 +75,7 @@ def index():
         change=change,
         breakdown=json.dumps(breakdown),
         chart_data=chart_data,
+        all_data=json.dumps(rows),
         account_labels=ACCOUNT_LABELS,
         accounts=ACCOUNTS,
     )
