@@ -1,9 +1,11 @@
+import csv
+import io
 import json
 import sqlite3
 from datetime import datetime
 from pathlib import Path
 
-from flask import Flask, redirect, render_template, request, url_for
+from flask import Flask, Response, redirect, render_template, request, url_for
 
 app = Flask(__name__)
 DB_PATH = Path(__file__).parent / "data" / "finances.db"
@@ -156,6 +158,21 @@ def entry():
         account_labels=ACCOUNT_LABELS,
         accounts=ACCOUNTS,
         error=None,
+    )
+
+
+@app.route("/export")
+def export():
+    rows = all_snapshots()
+    output = io.StringIO()
+    if rows:
+        writer = csv.DictWriter(output, fieldnames=rows[0].keys())
+        writer.writeheader()
+        writer.writerows(rows)
+    return Response(
+        output.getvalue(),
+        mimetype="text/csv",
+        headers={"Content-Disposition": "attachment; filename=finances.csv"},
     )
 
 
