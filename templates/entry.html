@@ -2,7 +2,11 @@
 {% block content %}
 
 <div class="card">
+  {% if editing %}
+  <h2>Edit Snapshot — {{ editing.date[:7] }}</h2>
+  {% else %}
   <h2>Add Monthly Snapshot</h2>
+  {% endif %}
 
   {% if error %}
   <div class="error">{{ error }}</div>
@@ -12,19 +16,34 @@
     <div class="form-grid">
       <div class="field">
         <label>Month (YYYY-MM) *</label>
-        <input type="text" name="date" placeholder="2026-06" value="{{ prefill_date }}" required>
+        <input type="text" name="date" placeholder="2026-06"
+               value="{{ prefill_date }}"
+               {% if editing %}readonly style="opacity:0.5;cursor:not-allowed"{% endif %}
+               required>
       </div>
       <div class="field">
         <label>Salary (annual)</label>
-        <input type="text" name="salary" placeholder="{{ latest.salary | int if latest.salary else '' }}">
+        <input type="text" name="salary"
+               {% if editing %}
+               value="{{ editing.salary | int if editing.salary else '' }}"
+               {% else %}
+               placeholder="{{ '{:,.0f}'.format(editing.salary) if editing and editing.salary else '' }}"
+               {% endif %}>
       </div>
       <div class="field">
         <label>Rent (monthly)</label>
-        <input type="text" name="rent" placeholder="{{ latest.rent | int if latest.rent else '' }}">
+        <input type="text" name="rent"
+               {% if editing %}
+               value="{{ editing.rent | int if editing.rent else '' }}"
+               {% else %}
+               placeholder=""
+               {% endif %}>
       </div>
       <div class="field">
         <label>Career Label</label>
-        <input type="text" name="career_label" placeholder="e.g. Promoted to Senior">
+        <input type="text" name="career_label"
+               value="{{ editing.career_label if editing and editing.career_label else '' }}"
+               placeholder="e.g. Promoted to Senior">
         <div class="hint">Optional — marks a career milestone on charts</div>
       </div>
     </div>
@@ -37,7 +56,11 @@
       <div class="field">
         <label>{{ account_labels[key] }}</label>
         <input type="text" name="{{ key }}"
-               placeholder="{{ '$' + '{:,.0f}'.format(latest.get(key)) if latest.get(key) else '0' }}">
+               {% if editing %}
+               value="{{ '{:,.0f}'.format(editing[key]) if editing.get(key) is not none and editing[key] != 0 else '' }}"
+               {% else %}
+               placeholder="0"
+               {% endif %}>
       </div>
       {% endfor %}
     </div>
@@ -45,21 +68,29 @@
     <div style="border-top: 1px solid #2a2d3a; margin: 24px 0;"></div>
     <div class="field" style="max-width:280px">
       <label>Net Worth (leave blank to auto-sum)</label>
-      <input type="text" name="net_worth" placeholder="auto-calculated">
+      <input type="text" name="net_worth"
+             {% if editing %}
+             value="{{ '{:,.0f}'.format(editing.net_worth) if editing.net_worth else '' }}"
+             {% endif %}
+             placeholder="auto-calculated">
       <div class="hint">If left blank, the sum of all account balances above is used.</div>
     </div>
 
-    <button type="submit">Save Snapshot</button>
+    <div style="display:flex;gap:12px;align-items:center;margin-top:8px">
+      <button type="submit">{{ "Update Snapshot" if editing else "Save Snapshot" }}</button>
+      {% if editing %}
+      <a href="/" style="color:var(--muted);font-size:0.9rem;text-decoration:none">Cancel</a>
+      {% endif %}
+    </div>
   </form>
 </div>
 
 <script>
-// Auto-calculate net worth from account fields
 const accountFields = {{ accounts | tojson }};
 const netWorthInput = document.querySelector('input[name="net_worth"]');
 
 function recalc() {
-  if (netWorthInput.value.trim()) return; // user entered manually
+  if (netWorthInput.value.trim()) return;
   let total = 0;
   for (const name of accountFields) {
     const el = document.querySelector(`input[name="${name}"]`);
@@ -71,7 +102,6 @@ function recalc() {
   }
 }
 
-// Save auto-sum into field on submit if blank
 document.querySelector('form').addEventListener('submit', function() {
   if (!netWorthInput.value.trim()) {
     let total = 0;
@@ -87,5 +117,8 @@ document.querySelector('form').addEventListener('submit', function() {
 for (const name of accountFields) {
   document.querySelector(`input[name="${name}"]`)?.addEventListener('input', recalc);
 }
+
+// Trigger recalc on load so placeholder shows current sum
+recalc();
 </script>
 {% endblock %}

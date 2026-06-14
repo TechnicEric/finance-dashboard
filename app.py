@@ -122,20 +122,36 @@ def entry():
         conn.close()
         return redirect(url_for("index"))
 
-    # Pre-fill date with next month
-    latest = latest_snapshot()
-    prefill_date = ""
-    if latest.get("date"):
-        from dateutil.relativedelta import relativedelta  # type: ignore
-        try:
-            next_month = datetime.strptime(latest["date"], "%Y-%m-%d") + relativedelta(months=1)
-            prefill_date = next_month.strftime("%Y-%m")
-        except Exception:
-            pass
+    # Check if editing an existing month
+    month_param = request.args.get("month", "").strip()
+    editing = None
+    if month_param:
+        conn = get_db()
+        row = conn.execute(
+            "SELECT * FROM monthly_snapshots WHERE date = ?",
+            (month_param + "-01",)
+        ).fetchone()
+        conn.close()
+        if row:
+            editing = dict(row)
+
+    # Pre-fill date: use ?month param, or next month after latest
+    if month_param:
+        prefill_date = month_param
+    else:
+        latest = latest_snapshot()
+        prefill_date = ""
+        if latest.get("date"):
+            from dateutil.relativedelta import relativedelta  # type: ignore
+            try:
+                next_month = datetime.strptime(latest["date"], "%Y-%m-%d") + relativedelta(months=1)
+                prefill_date = next_month.strftime("%Y-%m")
+            except Exception:
+                pass
 
     return render_template(
         "entry.html",
-        latest=latest,
+        editing=editing,
         prefill_date=prefill_date,
         account_labels=ACCOUNT_LABELS,
         accounts=ACCOUNTS,
