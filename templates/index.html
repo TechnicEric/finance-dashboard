@@ -49,6 +49,12 @@
 </div>
 
 <div class="card">
+  <h2>Account Balances Over Time</h2>
+  <div id="trends-toggles" style="display:flex;flex-wrap:wrap;gap:8px;margin-bottom:16px"></div>
+  <div class="chart-container" id="trends-chart"></div>
+</div>
+
+<div class="card">
   <div style="display:flex;align-items:center;justify-content:space-between;margin-bottom:12px">
     <h2 id="balances-heading" style="margin-bottom:0">Balances — {{ latest.date[:7] if latest.date else "—" }}</h2>
     <a id="edit-btn" href="#" style="display:none;background:var(--surface);border:1px solid var(--border);border-radius:8px;padding:6px 14px;color:var(--muted);font-size:0.8rem;font-weight:600;text-decoration:none;text-transform:uppercase;letter-spacing:0.06em;transition:color 0.15s,border-color 0.15s"
@@ -209,6 +215,50 @@ function updateForMonth(idx) {
   // Highlight marker on line chart
   Plotly.restyle('nw-chart', { x: [[dateLabel]], y: [[snap.net_worth]] }, 1);
 }
+
+// ── Account trends chart ──────────────────────────────────────────────────────
+const dates = allData.map(s => s.date.substring(0, 7));
+
+const trendsTraces = ACCOUNTS.map(key => ({
+  x: dates,
+  y: allData.map(s => (s[key] > 0) ? s[key] : null),
+  name: LABELS[key],
+  type: 'scatter',
+  mode: 'lines',
+  line: { color: COLORS[key], width: 2 },
+  connectgaps: false,
+  hovertemplate: '<b>%{x}</b><br>' + LABELS[key] + ': $%{y:,.0f}<extra></extra>',
+}));
+
+Plotly.newPlot('trends-chart', trendsTraces, {
+  paper_bgcolor: 'transparent',
+  plot_bgcolor: 'transparent',
+  margin: { t: 8, l: 70, r: 16, b: 48 },
+  xaxis: { gridcolor: '#2a2d3a', tickfont: { color: '#94a3b8', size: 11 }, linecolor: '#2a2d3a' },
+  yaxis: { gridcolor: '#2a2d3a', tickfont: { color: '#94a3b8', size: 11 }, tickprefix: '$', tickformat: ',.0f' },
+  legend: { font: { color: '#94a3b8', size: 11 }, bgcolor: 'transparent' },
+  font: { family: '-apple-system, sans-serif' },
+}, { responsive: true, displayModeBar: false });
+
+// Render toggle buttons
+const togglesEl = document.getElementById('trends-toggles');
+ACCOUNTS.forEach((key, idx) => {
+  const btn = document.createElement('button');
+  btn.textContent = LABELS[key];
+  btn.dataset.active = 'true';
+  Object.assign(btn.style, {
+    background: COLORS[key], color: '#fff', border: '2px solid ' + COLORS[key],
+    borderRadius: '6px', padding: '4px 12px', fontSize: '0.78rem', fontWeight: '600',
+    cursor: 'pointer', transition: 'opacity 0.15s',
+  });
+  btn.addEventListener('click', () => {
+    const active = btn.dataset.active === 'true';
+    Plotly.restyle('trends-chart', { visible: [active ? 'legendonly' : true] }, [idx]);
+    btn.dataset.active = active ? 'false' : 'true';
+    btn.style.opacity = active ? '0.35' : '1';
+  });
+  togglesEl.appendChild(btn);
+});
 
 // ── Click handler ─────────────────────────────────────────────────────────────
 document.getElementById('nw-chart').on('plotly_click', function(data) {
