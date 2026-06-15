@@ -52,7 +52,7 @@
     <h2 style="margin-bottom:16px">Account Balances</h2>
 
     <div class="form-grid">
-      {% for acct in active_accounts %}
+      {% for acct in active_assets %}
       <div class="field">
         <label>{{ acct.label }}</label>
         <input type="text" name="{{ acct.key }}"
@@ -65,15 +65,35 @@
       {% endfor %}
     </div>
 
+    {% if active_liabilities %}
+    <div style="border-top: 1px solid #2a2d3a; margin: 24px 0;"></div>
+    <h2 style="margin-bottom:4px;color:#ef4444">Debts</h2>
+    <p class="hint" style="margin-bottom:16px">Balances here are subtracted from assets to compute net worth.</p>
+
+    <div class="form-grid">
+      {% for acct in active_liabilities %}
+      <div class="field">
+        <label>{{ acct.label }}</label>
+        <input type="text" name="{{ acct.key }}"
+               {% if editing %}
+               value="{{ '{:,.0f}'.format(editing[acct.key]) if editing.get(acct.key) is not none and editing[acct.key] != 0 else '' }}"
+               {% else %}
+               placeholder="0"
+               {% endif %}>
+      </div>
+      {% endfor %}
+    </div>
+    {% endif %}
+
     <div style="border-top: 1px solid #2a2d3a; margin: 24px 0;"></div>
     <div class="field" style="max-width:280px">
-      <label>Net Worth (leave blank to auto-sum)</label>
+      <label>Net Worth (leave blank to auto-calculate)</label>
       <input type="text" name="net_worth"
              {% if editing %}
              value="{{ '{:,.0f}'.format(editing.net_worth) if editing.net_worth else '' }}"
              {% endif %}
              placeholder="auto-calculated">
-      <div class="hint">If left blank, the sum of all account balances above is used.</div>
+      <div class="hint">If left blank, assets minus debts is used.</div>
     </div>
 
     <div style="display:flex;gap:12px;align-items:center;margin-top:8px">
@@ -86,39 +106,38 @@
 </div>
 
 <script>
-const accountFields = {{ active_accounts | map(attribute='key') | list | tojson }};
-const netWorthInput = document.querySelector('input[name="net_worth"]');
+const assetFields     = {{ active_assets | map(attribute='key') | list | tojson }};
+const liabilityFields = {{ active_liabilities | map(attribute='key') | list | tojson }};
+const netWorthInput   = document.querySelector('input[name="net_worth"]');
+
+function parseVal(name) {
+  const el = document.querySelector(`input[name="${name}"]`);
+  return parseFloat((el?.value || '').replace(/[$,]/g, '')) || 0;
+}
 
 function recalc() {
   if (netWorthInput.value.trim()) return;
-  let total = 0;
-  for (const name of accountFields) {
-    const el = document.querySelector(`input[name="${name}"]`);
-    const val = parseFloat((el?.value || '').replace(/[$,]/g, '')) || 0;
-    total += val;
-  }
-  if (total > 0) {
-    netWorthInput.placeholder = '$' + total.toLocaleString('en-US', {maximumFractionDigits: 0});
+  const assets = assetFields.reduce((s, n) => s + parseVal(n), 0);
+  const debts  = liabilityFields.reduce((s, n) => s + parseVal(n), 0);
+  const net = assets - debts;
+  if (assets > 0 || debts > 0) {
+    netWorthInput.placeholder = '$' + net.toLocaleString('en-US', {maximumFractionDigits: 0});
   }
 }
 
 document.querySelector('form').addEventListener('submit', function() {
   if (!netWorthInput.value.trim()) {
-    let total = 0;
-    for (const name of accountFields) {
-      const el = document.querySelector(`input[name="${name}"]`);
-      const val = parseFloat((el?.value || '').replace(/[$,]/g, '')) || 0;
-      total += val;
-    }
-    if (total > 0) netWorthInput.value = total.toFixed(2);
+    const assets = assetFields.reduce((s, n) => s + parseVal(n), 0);
+    const debts  = liabilityFields.reduce((s, n) => s + parseVal(n), 0);
+    const net = assets - debts;
+    if (assets > 0 || debts > 0) netWorthInput.value = net.toFixed(2);
   }
 });
 
-for (const name of accountFields) {
+[...assetFields, ...liabilityFields].forEach(name => {
   document.querySelector(`input[name="${name}"]`)?.addEventListener('input', recalc);
-}
+});
 
-// Trigger recalc on load so placeholder shows current sum
 recalc();
 </script>
 {% endblock %}

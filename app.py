@@ -51,7 +51,8 @@ def init_db():
             label TEXT NOT NULL,
             is_active INTEGER NOT NULL DEFAULT 1,
             sort_order INTEGER NOT NULL DEFAULT 0,
-            color TEXT NOT NULL DEFAULT '#94a3b8'
+            color TEXT NOT NULL DEFAULT '#94a3b8',
+            account_type TEXT NOT NULL DEFAULT 'asset'
         )
     """)
     count = conn.execute("SELECT COUNT(*) FROM accounts").fetchone()[0]
@@ -62,13 +63,18 @@ def init_db():
                 (key, _SEED_LABELS[key], i, _SEED_COLORS[key]),
             )
     conn.commit()
+    # Migrate existing DBs that predate the account_type column
+    cols = [c[1] for c in conn.execute("PRAGMA table_info(accounts)").fetchall()]
+    if "account_type" not in cols:
+        conn.execute("ALTER TABLE accounts ADD COLUMN account_type TEXT NOT NULL DEFAULT 'asset'")
+        conn.commit()
     conn.close()
 
 
 def get_active_accounts():
     conn = get_db()
     rows = conn.execute(
-        "SELECT key, label, color FROM accounts WHERE is_active=1 ORDER BY sort_order"
+        "SELECT key, label, color, account_type FROM accounts WHERE is_active=1 ORDER BY sort_order"
     ).fetchall()
     conn.close()
     return [dict(r) for r in rows]
@@ -77,7 +83,7 @@ def get_active_accounts():
 def get_all_accounts():
     conn = get_db()
     rows = conn.execute(
-        "SELECT key, label, color, is_active FROM accounts ORDER BY sort_order"
+        "SELECT key, label, color, is_active, account_type FROM accounts ORDER BY sort_order"
     ).fetchall()
     conn.close()
     return [dict(r) for r in rows]
@@ -109,6 +115,8 @@ def index():
 
     active_accounts = get_active_accounts()
     all_accounts = get_all_accounts()
+    all_assets      = [a for a in all_accounts if a["account_type"] == "asset"]
+    all_liabilities = [a for a in all_accounts if a["account_type"] == "liability"]
 
     dates = [r["date"][:7] for r in rows]
     net_worths = [r["net_worth"] for r in rows]
@@ -120,7 +128,7 @@ def index():
     breakdown = {
         a["label"]: latest.get(a["key"])
         for a in active_accounts
-        if latest.get(a["key"]) and latest.get(a["key"]) > 0
+        if a.get("account_type") == "asset" and latest.get(a["key"]) and latest.get(a["key"]) > 0
     }
 
     chart_data = json.dumps({"dates": dates, "net_worths": net_worths})
@@ -134,12 +142,16 @@ def index():
         all_data=json.dumps(rows),
         active_accounts=active_accounts,
         all_accounts=all_accounts,
+        all_assets=all_assets,
+        all_liabilities=all_liabilities,
     )
 
 
 @app.route("/entry", methods=["GET", "POST"])
 def entry():
     active_accounts = get_active_accounts()
+    active_assets      = [a for a in active_accounts if a["account_type"] == "asset"]
+    active_liabilities = [a for a in active_accounts if a["account_type"] == "liability"]
 
     if request.method == "POST":
         form = request.form
@@ -152,6 +164,8 @@ def entry():
                 "entry.html",
                 error="Invalid date format. Use YYYY-MM.",
                 active_accounts=active_accounts,
+                active_assets=active_assets,
+                active_liabilities=active_liabilities,
                 editing=None,
                 prefill_date=raw_date,
             )
@@ -189,8 +203,12 @@ def entry():
         if net_worth_raw:
             data["net_worth"] = net_worth_raw
         else:
-            total = sum(v for v in (data.get(a["key"]) for a in all_accts) if v)
-            data["net_worth"] = total if total else None
+            asset_total = sum(v for a in all_accts if a["account_type"] == "asset"
+                              for v in [data.get(a["key"])] if v)
+            liab_total  = sum(v for a in all_accts if a["account_type"] == "liability"
+                              for v in [data.get(a["key"])] if v)
+            net = asset_total - liab_total
+            data["net_worth"] = net if (asset_total or liab_total) else None
 
         cols = list(data.keys())
         placeholders = ["?" for _ in cols]
@@ -232,6 +250,8 @@ def entry():
         editing=editing,
         prefill_date=prefill_date,
         active_accounts=active_accounts,
+        active_assets=active_assets,
+        active_liabilities=active_liabilities,
         error=None,
     )
 
@@ -273,9 +293,13 @@ def add_account():
     all_colors = list(_SEED_COLORS.values()) + _EXTRA_COLORS
     color = all_colors[count % len(all_colors)]
 
+    account_type = request.form.get("account_type", "asset").strip()
+    if account_type not in ("asset", "liability"):
+        account_type = "asset"
+
     conn.execute(
-        "INSERT INTO accounts (key, label, is_active, sort_order, color) VALUES (?, ?, 1, ?, ?)",
-        (key, label, next_order, color),
+        "INSERT INTO accounts (key, label, is_active, sort_order, color, account_type) VALUES (?, ?, 1, ?, ?, ?)",
+        (key, label, next_order, color, account_type),
     )
     conn.commit()
     conn.close()

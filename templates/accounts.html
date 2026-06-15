@@ -78,12 +78,15 @@
   }
 </style>
 
-<div class="card">
-  <h2>Accounts</h2>
+{% set asset_accounts     = accounts | selectattr('account_type', 'equalto', 'asset') | list %}
+{% set liability_accounts = accounts | selectattr('account_type', 'equalto', 'liability') | list %}
 
-  {% if error %}
-  <div class="error" style="margin-bottom:16px">{{ error }}</div>
-  {% endif %}
+{% if error %}
+<div class="error" style="margin-bottom:16px">{{ error }}</div>
+{% endif %}
+
+<div class="card">
+  <h2>Asset Accounts</h2>
 
   <table class="accounts-table">
     <thead>
@@ -95,7 +98,7 @@
       </tr>
     </thead>
     <tbody>
-      {% for acct in accounts %}
+      {% for acct in asset_accounts %}
       <tr class="{{ '' if acct.is_active else 'inactive' }}" id="row-{{ acct.key }}">
         <td>
           <span class="color-dot" style="background:{{ acct.color }}"></span>
@@ -131,6 +134,58 @@
 </div>
 
 <div class="card">
+  <h2 style="color:#ef4444">Debt Accounts</h2>
+
+  {% if liability_accounts %}
+  <table class="accounts-table">
+    <thead>
+      <tr>
+        <th>Name</th>
+        <th>Key</th>
+        <th>Status</th>
+        <th></th>
+      </tr>
+    </thead>
+    <tbody>
+      {% for acct in liability_accounts %}
+      <tr class="{{ '' if acct.is_active else 'inactive' }}" id="row-{{ acct.key }}">
+        <td>
+          <span class="color-dot" style="background:{{ acct.color }}"></span>
+          <span class="label-text">{{ acct.label }}</span>
+          <form method="POST" action="/accounts/{{ acct.key }}/rename"
+                class="rename-form" style="display:none;margin-top:6px">
+            <input type="text" name="label" value="{{ acct.label }}"
+                   class="rename-input" required autocomplete="off">
+            <div style="display:flex;gap:6px;margin-top:6px">
+              <button type="submit" class="btn-action" style="color:var(--text);border-color:var(--accent)">Save</button>
+              <button type="button" class="btn-action btn-cancel">Cancel</button>
+            </div>
+          </form>
+        </td>
+        <td><code>{{ acct.key }}</code></td>
+        <td>
+          <span class="badge {{ 'active' if acct.is_active else 'inactive' }}">
+            {{ "Active" if acct.is_active else "Inactive" }}
+          </span>
+        </td>
+        <td style="white-space:nowrap">
+          <button type="button" class="btn-action btn-rename" style="margin-right:6px">Rename</button>
+          <form method="POST" action="/accounts/{{ acct.key }}/toggle" style="display:inline">
+            <button type="submit" class="btn-action">
+              {{ "Deactivate" if acct.is_active else "Reactivate" }}
+            </button>
+          </form>
+        </td>
+      </tr>
+      {% endfor %}
+    </tbody>
+  </table>
+  {% else %}
+  <p class="hint">No debt accounts yet. Add one below.</p>
+  {% endif %}
+</div>
+
+<div class="card">
   <h2>Add New Account</h2>
   <p class="hint" style="margin-bottom:20px">
     Adding an account creates a new field in the entry form. Existing months will show no value for the new account until you fill them in.
@@ -139,11 +194,18 @@
     <div class="form-grid" style="max-width:520px">
       <div class="field">
         <label>Display Name *</label>
-        <input type="text" name="label" placeholder="Real Estate" required autocomplete="off">
+        <input type="text" name="label" placeholder="Mortgage" required autocomplete="off">
+      </div>
+      <div class="field">
+        <label>Type *</label>
+        <select name="account_type" style="width:100%;background:var(--bg);border:1px solid var(--border);border-radius:8px;padding:10px 14px;color:var(--text);font-size:0.95rem;outline:none;">
+          <option value="asset">Asset</option>
+          <option value="liability">Liability (Debt)</option>
+        </select>
       </div>
       <div class="field">
         <label>Key *</label>
-        <input type="text" name="key" placeholder="real_estate" id="key-input" required autocomplete="off">
+        <input type="text" name="key" placeholder="mortgage" id="key-input" required autocomplete="off">
         <div class="hint">Letters, numbers, underscores only. Auto-filled from name.</div>
       </div>
     </div>

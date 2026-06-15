@@ -62,7 +62,7 @@
        onmouseout="this.style.color='var(--muted)';this.style.borderColor='var(--border)'">Edit</a>
   </div>
   <div class="stat-grid" style="margin-bottom:0" id="balances-grid">
-    {% for acct in active_accounts %}
+    {% for acct in active_accounts if acct.account_type == 'asset' %}
       {% set val = latest.get(acct.key) %}
       {% if val is not none %}
       <div class="stat">
@@ -72,6 +72,22 @@
       {% endif %}
     {% endfor %}
   </div>
+  {% set has_liab = active_accounts | selectattr('account_type', 'equalto', 'liability') | list %}
+  {% if has_liab %}
+  <div style="border-top:1px solid var(--border);margin:16px 0 8px"></div>
+  <div style="font-size:0.75rem;color:#ef4444;text-transform:uppercase;letter-spacing:0.08em;margin-bottom:12px">Debts</div>
+  <div class="stat-grid" style="margin-bottom:0" id="liabilities-grid">
+    {% for acct in active_accounts if acct.account_type == 'liability' %}
+      {% set val = latest.get(acct.key) %}
+      {% if val is not none %}
+      <div class="stat" style="border-color:rgba(239,68,68,0.3)">
+        <div class="label">{{ acct.label }}</div>
+        <div class="value negative" style="font-size:1.1rem">${{ "{:,.0f}".format(val) }}</div>
+      </div>
+      {% endif %}
+    {% endfor %}
+  </div>
+  {% endif %}
 </div>
 
 <script>
@@ -80,6 +96,8 @@ const allData   = {{ all_data | safe }};
 
 const ALL_ACCOUNTS    = {{ all_accounts | tojson }};
 const ACTIVE_ACCOUNTS = {{ active_accounts | tojson }};
+const ALL_ASSETS      = {{ all_assets | tojson }};
+const ALL_LIABILITIES = {{ all_liabilities | tojson }};
 
 // Build lookup maps from the DB-driven account lists
 const LABELS = {};
@@ -139,7 +157,7 @@ function buildBreakdown(snap, accountList) {
 }
 
 const initSnap = allData.length ? allData[allData.length - 1] : {};
-const { labels: iL, values: iV, colors: iC } = buildBreakdown(initSnap, ACTIVE_ACCOUNTS);
+const { labels: iL, values: iV, colors: iC } = buildBreakdown(initSnap, ALL_ASSETS);
 
 Plotly.newPlot('breakdown-chart', [{
   labels: iL, values: iV,
@@ -183,8 +201,8 @@ function updateForMonth(idx) {
   editBtn.href = '/entry?month=' + dateLabel;
   editBtn.style.display = 'inline-block';
 
-  // Donut — use all accounts so historical months show complete data
-  const { labels, values, colors } = buildBreakdown(snap, ALL_ACCOUNTS);
+  // Donut — assets only (liabilities reduce net worth, not components of it)
+  const { labels, values, colors } = buildBreakdown(snap, ALL_ASSETS);
   Plotly.react('breakdown-chart', [{
     labels, values,
     type: 'pie', hole: 0.52,
@@ -198,10 +216,10 @@ function updateForMonth(idx) {
     showlegend: false, font: { family: '-apple-system, sans-serif' }, height: 320,
   });
 
-  // Balances grid — use all accounts so historical months show complete data
+  // Balances grid — assets section
   const grid = document.getElementById('balances-grid');
   grid.innerHTML = '';
-  ALL_ACCOUNTS.forEach(a => {
+  ALL_ASSETS.forEach(a => {
     const val = snap[a.key];
     if (val != null) {
       const div = document.createElement('div');
@@ -210,6 +228,22 @@ function updateForMonth(idx) {
       grid.appendChild(div);
     }
   });
+
+  // Balances grid — debts section
+  const lGrid = document.getElementById('liabilities-grid');
+  if (lGrid) {
+    lGrid.innerHTML = '';
+    ALL_LIABILITIES.forEach(a => {
+      const val = snap[a.key];
+      if (val != null) {
+        const div = document.createElement('div');
+        div.className = 'stat';
+        div.style.borderColor = 'rgba(239,68,68,0.3)';
+        div.innerHTML = `<div class="label">${a.label}</div><div class="value negative" style="font-size:1.1rem">${fmt(val)}</div>`;
+        lGrid.appendChild(div);
+      }
+    });
+  }
 
   // Highlight marker on line chart
   Plotly.restyle('nw-chart', { x: [[dateLabel]], y: [[snap.net_worth]] }, 1);
@@ -224,7 +258,7 @@ const trendsTraces = ALL_ACCOUNTS.map(a => ({
   name: a.label,
   type: 'scatter',
   mode: 'lines',
-  line: { color: a.color, width: 2 },
+  line: { color: a.color, width: 2, dash: a.account_type === 'liability' ? 'dash' : 'solid' },
   connectgaps: false,
   hovertemplate: '<b>%{x}</b><br>' + a.label + ': $%{y:,.0f}<extra></extra>',
 }));
@@ -245,8 +279,11 @@ ALL_ACCOUNTS.forEach((a, idx) => {
   const btn = document.createElement('button');
   btn.textContent = a.label;
   btn.dataset.active = 'true';
+  const isLiability = a.account_type === 'liability';
   Object.assign(btn.style, {
-    background: a.color, color: '#fff', border: '2px solid ' + a.color,
+    background: isLiability ? 'transparent' : a.color,
+    color: isLiability ? a.color : '#fff',
+    border: '2px solid ' + a.color,
     borderRadius: '6px', padding: '4px 12px', fontSize: '0.78rem', fontWeight: '600',
     cursor: 'pointer', transition: 'opacity 0.15s',
   });
