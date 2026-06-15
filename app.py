@@ -258,8 +258,17 @@ def entry():
 
 @app.route("/accounts")
 def accounts():
+    conn = get_db()
     all_accts = get_all_accounts()
-    return render_template("accounts.html", accounts=all_accts, error=None)
+    months_data = {}
+    for acct in all_accts:
+        key = acct["key"]
+        count = conn.execute(
+            f'SELECT COUNT(*) FROM monthly_snapshots WHERE "{key}" IS NOT NULL AND "{key}" != 0'
+        ).fetchone()[0]
+        months_data[key] = count
+    conn.close()
+    return render_template("accounts.html", accounts=all_accts, months_data=months_data, error=None)
 
 
 @app.route("/accounts/add", methods=["POST"])
@@ -310,6 +319,24 @@ def add_account():
 def toggle_account(key):
     conn = get_db()
     conn.execute("UPDATE accounts SET is_active = 1 - is_active WHERE key = ?", (key,))
+    conn.commit()
+    conn.close()
+    return redirect(url_for("accounts"))
+
+
+@app.route("/accounts/<key>/delete", methods=["POST"])
+def delete_account(key):
+    if not re.match(r'^[a-z][a-z0-9_]*$', key):
+        return redirect(url_for("accounts"))
+    conn = get_db()
+    acct = conn.execute("SELECT id FROM accounts WHERE key = ?", (key,)).fetchone()
+    if not acct:
+        conn.close()
+        return redirect(url_for("accounts"))
+    conn.execute("DELETE FROM accounts WHERE key = ?", (key,))
+    existing_cols = [c[1] for c in conn.execute("PRAGMA table_info(monthly_snapshots)").fetchall()]
+    if key in existing_cols:
+        conn.execute(f'ALTER TABLE monthly_snapshots DROP COLUMN "{key}"')
     conn.commit()
     conn.close()
     return redirect(url_for("accounts"))

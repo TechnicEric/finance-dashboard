@@ -76,6 +76,43 @@
     font-size: 0.9rem;
     outline: none;
   }
+  .modal-overlay {
+    display: none;
+    position: fixed;
+    inset: 0;
+    background: rgba(0,0,0,0.55);
+    z-index: 1000;
+    align-items: center;
+    justify-content: center;
+  }
+  .modal-overlay.open { display: flex; }
+  .modal-card {
+    background: var(--card);
+    border: 1px solid var(--border);
+    border-radius: 12px;
+    padding: 28px 32px;
+    max-width: 440px;
+    width: 90%;
+  }
+  .modal-title { font-size: 1.05rem; font-weight: 700; margin-bottom: 12px; color: #ef4444; }
+  .modal-body  { font-size: 0.88rem; color: var(--muted); line-height: 1.6; margin-bottom: 20px; }
+  .modal-body strong { color: var(--text); }
+  .modal-actions { display: flex; gap: 10px; justify-content: flex-end; }
+  .btn-danger {
+    background: #ef4444;
+    color: #fff;
+    border: none;
+    border-radius: 6px;
+    padding: 7px 16px;
+    font-size: 0.78rem;
+    font-weight: 700;
+    text-transform: uppercase;
+    letter-spacing: 0.05em;
+    cursor: pointer;
+  }
+  .btn-danger:hover { background: #dc2626; }
+  .btn-delete { color: #ef4444 !important; border-color: transparent !important; }
+  .btn-delete:hover { border-color: #ef4444 !important; }
 </style>
 
 {% set asset_accounts     = accounts | selectattr('account_type', 'equalto', 'asset') | list %}
@@ -126,6 +163,11 @@
               {{ "Deactivate" if acct.is_active else "Reactivate" }}
             </button>
           </form>
+          <button type="button" class="btn-action btn-delete"
+                  data-key="{{ acct.key }}"
+                  data-label="{{ acct.label }}"
+                  data-months="{{ months_data[acct.key] }}"
+                  style="margin-left:6px" title="Delete account">&#x1F5D1;</button>
         </td>
       </tr>
       {% endfor %}
@@ -175,6 +217,11 @@
               {{ "Deactivate" if acct.is_active else "Reactivate" }}
             </button>
           </form>
+          <button type="button" class="btn-action btn-delete"
+                  data-key="{{ acct.key }}"
+                  data-label="{{ acct.label }}"
+                  data-months="{{ months_data[acct.key] }}"
+                  style="margin-left:6px" title="Delete account">&#x1F5D1;</button>
         </td>
       </tr>
       {% endfor %}
@@ -213,6 +260,23 @@
   </form>
 </div>
 
+<div class="modal-overlay" id="delete-modal">
+  <div class="modal-card">
+    <div class="modal-title">Delete Account?</div>
+    <div class="modal-body">
+      <p>You are about to permanently delete <strong id="modal-label"></strong>.</p>
+      <p style="margin-top:10px">This account has data in <strong id="modal-months"></strong> month(s). <strong>All of this data will be gone forever and cannot be recovered.</strong></p>
+      <p style="margin-top:10px">Consider <a href="/export" style="color:var(--accent)">exporting your data</a> before deleting.</p>
+    </div>
+    <div class="modal-actions">
+      <button type="button" class="btn-action" id="modal-cancel">Cancel</button>
+      <form method="POST" id="delete-form" style="display:inline">
+        <button type="submit" class="btn-danger">Delete Forever</button>
+      </form>
+    </div>
+  </div>
+</div>
+
 <script>
 // Inline rename toggle
 document.querySelectorAll('.btn-rename').forEach(btn => {
@@ -249,6 +313,29 @@ labelInput.addEventListener('input', () => {
       .replace(/[^a-z0-9_]/g, '')
       .replace(/^[^a-z]+/, '');
   }
+});
+
+// Delete account modal
+const deleteModal = document.getElementById('delete-modal');
+const modalLabel  = document.getElementById('modal-label');
+const modalMonths = document.getElementById('modal-months');
+const deleteForm  = document.getElementById('delete-form');
+
+document.querySelectorAll('.btn-delete').forEach(btn => {
+  btn.addEventListener('click', () => {
+    modalLabel.textContent  = btn.dataset.label;
+    modalMonths.textContent = btn.dataset.months;
+    deleteForm.action = `/accounts/${btn.dataset.key}/delete`;
+    deleteModal.classList.add('open');
+  });
+});
+
+document.getElementById('modal-cancel').addEventListener('click', () => {
+  deleteModal.classList.remove('open');
+});
+
+deleteModal.addEventListener('click', e => {
+  if (e.target === deleteModal) deleteModal.classList.remove('open');
 });
 </script>
 {% endblock %}
