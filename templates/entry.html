@@ -12,11 +12,15 @@
   <div class="error">{{ error }}</div>
   {% endif %}
 
+  <div id="existing-month-warning" style="display:none;background:rgba(234,179,8,0.15);border:1px solid #ca8a04;color:#fde68a;border-radius:8px;padding:12px 16px;font-size:0.875rem;margin-bottom:16px">
+    &#9888; Data already exists for this month. Fields have been pre-filled with the current values — review before saving.
+  </div>
+
   <form method="POST">
     <div class="form-grid">
       <div class="field">
         <label>Month (YYYY-MM) *</label>
-        <input type="text" name="date" placeholder="2026-06"
+        <input type="text" name="date" id="date-input" placeholder="2026-06"
                value="{{ prefill_date }}"
                {% if editing %}readonly style="opacity:0.5;cursor:not-allowed"{% endif %}
                required>
@@ -55,7 +59,7 @@
       {% for acct in active_assets %}
       <div class="field">
         <label>{{ acct.label }}</label>
-        <input type="text" name="{{ acct.key }}"
+        <input type="text" name="{{ acct.key }}" data-account-key="{{ acct.key }}"
                {% if editing %}
                value="{{ '{:,.0f}'.format(editing[acct.key]) if editing.get(acct.key) is not none and editing[acct.key] != 0 else '' }}"
                {% else %}
@@ -74,7 +78,7 @@
       {% for acct in active_liabilities %}
       <div class="field">
         <label>{{ acct.label }}</label>
-        <input type="text" name="{{ acct.key }}"
+        <input type="text" name="{{ acct.key }}" data-account-key="{{ acct.key }}"
                {% if editing %}
                value="{{ '{:,.0f}'.format(editing[acct.key]) if editing.get(acct.key) is not none and editing[acct.key] != 0 else '' }}"
                {% else %}
@@ -132,5 +136,44 @@ function recalc() {
 });
 
 recalc();
+
+{% if not editing %}
+(function () {
+  const dateInput = document.getElementById('date-input');
+  const warning   = document.getElementById('existing-month-warning');
+  if (!dateInput) return;
+
+  dateInput.addEventListener('change', async function () {
+    const val = this.value.trim();
+    if (!/^\d{4}-\d{2}$/.test(val)) { warning.style.display = 'none'; return; }
+    try {
+      const res  = await fetch('/api/month-data?date=' + encodeURIComponent(val));
+      const json = await res.json();
+      if (json.exists) {
+        warning.style.display = 'block';
+        const d = json.data;
+        const salary = document.querySelector('input[name="salary"]');
+        const rent   = document.querySelector('input[name="rent"]');
+        const label  = document.querySelector('input[name="career_label"]');
+        if (salary) salary.value = d.salary ? Math.round(d.salary) : '';
+        if (rent)   rent.value   = d.rent   ? Math.round(d.rent)   : '';
+        if (label)  label.value  = d.career_label ?? '';
+        document.querySelectorAll('[data-account-key]').forEach(el => {
+          const key = el.dataset.accountKey;
+          const raw = d[key];
+          el.value = (raw !== undefined && raw !== null && raw !== 0)
+            ? Math.round(raw).toLocaleString('en-US')
+            : '';
+        });
+        recalc();
+      } else {
+        warning.style.display = 'none';
+      }
+    } catch (e) {
+      warning.style.display = 'none';
+    }
+  });
+})();
+{% endif %}
 </script>
 {% endblock %}

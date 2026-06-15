@@ -6,7 +6,7 @@ import sqlite3
 from datetime import datetime
 from pathlib import Path
 
-from flask import Flask, Response, redirect, render_template, request, url_for
+from flask import Flask, Response, jsonify, redirect, render_template, request, url_for
 
 app = Flask(__name__)
 DB_PATH = Path(__file__).parent / "data" / "finances.db"
@@ -254,6 +254,23 @@ def entry():
         active_liabilities=active_liabilities,
         error=None,
     )
+
+
+@app.route("/api/month-data")
+def api_month_data():
+    month = request.args.get("date", "").strip()
+    try:
+        dt = datetime.strptime(month, "%Y-%m")
+    except ValueError:
+        return jsonify({"exists": False})
+    date_str = dt.strftime("%Y-%m-01")
+    with get_db() as conn:
+        row = conn.execute(
+            "SELECT * FROM monthly_snapshots WHERE date = ?", (date_str,)
+        ).fetchone()
+    if row is None:
+        return jsonify({"exists": False})
+    return jsonify({"exists": True, "data": dict(row)})
 
 
 @app.route("/accounts")
