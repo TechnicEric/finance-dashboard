@@ -6,6 +6,8 @@ import sqlite3
 from datetime import datetime
 from pathlib import Path
 
+from dateutil.relativedelta import relativedelta  # type: ignore
+
 from flask import Flask, Response, jsonify, redirect, render_template, request, url_for
 
 app = Flask(__name__)
@@ -238,17 +240,41 @@ def entry():
         latest = latest_snapshot()
         prefill_date = ""
         if latest.get("date"):
-            from dateutil.relativedelta import relativedelta  # type: ignore
             try:
                 next_month = datetime.strptime(latest["date"], "%Y-%m-%d") + relativedelta(months=1)
                 prefill_date = next_month.strftime("%Y-%m")
             except Exception:
                 pass
 
+    # Build month dropdown options for add mode (descending: newest first)
+    month_options = {}
+    if not editing:
+        conn = get_db()
+        first_row = conn.execute(
+            "SELECT date FROM monthly_snapshots ORDER BY date ASC LIMIT 1"
+        ).fetchone()
+        conn.close()
+        first_dt = (
+            datetime.strptime(first_row["date"], "%Y-%m-%d").replace(day=1)
+            if first_row else datetime.now().replace(day=1)
+        )
+        end_dt = datetime.now().replace(day=1) + relativedelta(months=2)
+        cur = end_dt
+        while cur >= first_dt:
+            year = cur.strftime("%Y")
+            if year not in month_options:
+                month_options[year] = []
+            month_options[year].append({
+                "value": cur.strftime("%Y-%m"),
+                "label": cur.strftime("%B %Y"),
+            })
+            cur -= relativedelta(months=1)
+
     return render_template(
         "entry.html",
         editing=editing,
         prefill_date=prefill_date,
+        month_options=month_options,
         active_accounts=active_accounts,
         active_assets=active_assets,
         active_liabilities=active_liabilities,

@@ -19,11 +19,20 @@
   <form method="POST">
     <div class="form-grid">
       <div class="field">
-        <label>Month (YYYY-MM) *</label>
-        <input type="text" name="date" id="date-input" placeholder="2026-06"
-               value="{{ prefill_date }}"
-               {% if editing %}readonly style="opacity:0.5;cursor:not-allowed"{% endif %}
-               required>
+        <label>Month</label>
+        {% if editing %}
+        <input type="text" name="date" value="{{ editing.date[:7] }}" readonly style="opacity:0.5;cursor:not-allowed">
+        {% else %}
+        <select name="date" id="date-input">
+          {% for year, months in month_options.items() %}
+          <optgroup label="{{ year }}">
+            {% for m in months %}
+            <option value="{{ m.value }}" {% if m.value == prefill_date %}selected{% endif %}>{{ m.label }}</option>
+            {% endfor %}
+          </optgroup>
+          {% endfor %}
+        </select>
+        {% endif %}
       </div>
       <div class="field">
         <label>Salary (annual)</label>
@@ -149,9 +158,9 @@ function recalc() {
 
 recalc();
 
-// Block Enter from submitting the form from any text input
+// Block Enter from submitting the form from any text input or select
 document.querySelector('form').addEventListener('keydown', function (e) {
-  if (e.key === 'Enter' && e.target.tagName === 'INPUT') {
+  if (e.key === 'Enter' && (e.target.tagName === 'INPUT' || e.target.tagName === 'SELECT')) {
     e.preventDefault();
   }
 });
@@ -233,13 +242,7 @@ document.querySelector('form').addEventListener('keydown', function (e) {
   }
 
   dateInput.addEventListener('change', checkMonth);
-
-  dateInput.addEventListener('keydown', function (e) {
-    if (e.key === 'Enter') {
-      e.preventDefault();
-      checkMonth();
-    }
-  });
+  checkMonth();
 })();
 {% endif %}
 </script>
