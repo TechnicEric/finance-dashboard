@@ -16,7 +16,7 @@
     <div class="label">Month Change</div>
     <div class="value {% if change and change >= 0 %}positive{% elif change %}negative{% endif %}" id="stat-change">
       {% if change is not none %}
-        {{ "+" if change >= 0 else "" }}${{ "{:,.0f}".format(change) }}
+        {{ "+" if change >= 0 else "" }}${{ "{:,.0f}".format(change) }}{% if pct_change is not none %} ({{ "{:+.1f}".format(pct_change) }}%){% endif %}
       {% else %}—{% endif %}
     </div>
     <div class="hint">vs prior month</div>
@@ -113,6 +113,11 @@ const byDate = {};
 allData.forEach((snap, i) => { byDate[snap.date.substring(0, 7)] = i; });
 
 // ── Line chart ──────────────────────────────────────────────────────────────
+const pctGrowths = chartData.net_worths.map((nw, i) => {
+  if (i === 0 || chartData.net_worths[i - 1] == null || nw == null) return null;
+  return ((nw - chartData.net_worths[i - 1]) / Math.abs(chartData.net_worths[i - 1])) * 100;
+});
+
 Plotly.newPlot('nw-chart', [
   {
     x: chartData.dates,
@@ -120,6 +125,7 @@ Plotly.newPlot('nw-chart', [
     type: 'scatter',
     mode: 'lines+markers',
     fill: 'tozeroy',
+    name: 'Net Worth',
     line: { color: '#6366f1', width: 2.5 },
     marker: { color: '#6366f1', size: 5, opacity: 0.7 },
     fillcolor: 'rgba(99,102,241,0.12)',
@@ -133,14 +139,37 @@ Plotly.newPlot('nw-chart', [
     marker: { color: '#fff', size: 10, line: { color: '#6366f1', width: 2.5 } },
     hoverinfo: 'skip',
     showlegend: false,
+  },
+  {
+    x: chartData.dates,
+    y: pctGrowths,
+    type: 'bar',
+    name: '% Growth',
+    yaxis: 'y2',
+    marker: {
+      color: pctGrowths.map(v => v == null ? 'transparent' : v >= 0 ? 'rgba(52,211,153,0.65)' : 'rgba(239,68,68,0.65)'),
+    },
+    hovertemplate: '<b>%{x}</b><br>Growth: %{y:.2f}%<extra></extra>',
   }
 ], {
   paper_bgcolor: 'transparent',
   plot_bgcolor: 'transparent',
-  margin: { t: 16, l: 70, r: 16, b: 48 },
+  margin: { t: 16, l: 70, r: 60, b: 48 },
   xaxis: { gridcolor: '#2a2d3a', tickfont: { color: '#94a3b8', size: 11 }, linecolor: '#2a2d3a' },
   yaxis: { gridcolor: '#2a2d3a', tickfont: { color: '#94a3b8', size: 11 }, tickprefix: '$', tickformat: ',.0f' },
-  showlegend: false,
+  yaxis2: {
+    tickfont: { color: '#94a3b8', size: 11 },
+    ticksuffix: '%',
+    tickformat: '.1f',
+    overlaying: 'y',
+    side: 'right',
+    showgrid: false,
+    zeroline: true,
+    zerolinecolor: '#3f4254',
+    zerolinewidth: 1,
+  },
+  legend: { font: { color: '#94a3b8', size: 11 }, bgcolor: 'transparent', x: 0, y: 1 },
+  showlegend: true,
   font: { family: '-apple-system, sans-serif' },
 }, { responsive: true, displayModeBar: false });
 
@@ -187,8 +216,11 @@ function updateForMonth(idx) {
 
   const change = snap.net_worth != null && prev?.net_worth != null
     ? snap.net_worth - prev.net_worth : null;
+  const pct = change != null && prev.net_worth != null
+    ? (change / Math.abs(prev.net_worth)) * 100 : null;
   const changeEl = document.getElementById('stat-change');
-  changeEl.textContent = change != null ? (change >= 0 ? '+' : '') + fmt(change) : '—';
+  const pctStr = pct != null ? ` (${pct >= 0 ? '+' : ''}${pct.toFixed(1)}%)` : '';
+  changeEl.textContent = change != null ? (change >= 0 ? '+' : '') + fmt(change) + pctStr : '—';
   changeEl.className = 'value' + (change == null ? '' : change >= 0 ? ' positive' : ' negative');
 
   document.getElementById('stat-salary').textContent = snap.salary ? fmt(snap.salary) + '/yr' : '—';

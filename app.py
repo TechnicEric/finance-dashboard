@@ -124,8 +124,10 @@ def index():
     net_worths = [r["net_worth"] for r in rows]
 
     change = None
+    pct_change = None
     if latest.get("net_worth") and prev.get("net_worth"):
         change = latest["net_worth"] - prev["net_worth"]
+        pct_change = (change / abs(prev["net_worth"])) * 100
 
     breakdown = {
         a["label"]: latest.get(a["key"])
@@ -139,6 +141,7 @@ def index():
         "index.html",
         latest=latest,
         change=change,
+        pct_change=pct_change,
         breakdown=json.dumps(breakdown),
         chart_data=chart_data,
         all_data=json.dumps(rows),
