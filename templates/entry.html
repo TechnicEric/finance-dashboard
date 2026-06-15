@@ -105,6 +105,18 @@
   </form>
 </div>
 
+<div id="confirm-modal" style="display:none;position:fixed;inset:0;background:rgba(0,0,0,0.65);z-index:50;align-items:center;justify-content:center">
+  <div style="background:#1a1d27;border:1px solid #2a2d3a;border-radius:12px;padding:28px;max-width:420px;width:90%">
+    <h3 style="margin:0 0 8px;font-size:1.1rem;color:var(--text)">Some fields are empty</h3>
+    <p style="color:var(--muted);font-size:0.875rem;margin:0 0 12px">The following accounts have no value entered — they will be saved as $0:</p>
+    <ul id="empty-fields-list" style="color:#fde68a;margin:0 0 24px;padding-left:20px;font-size:0.875rem;line-height:1.8"></ul>
+    <div style="display:flex;gap:12px">
+      <button id="modal-go-back" type="button">Go Back</button>
+      <button id="modal-save-anyway" type="button" style="background:#374151;color:#d1d5db">Save Anyway</button>
+    </div>
+  </div>
+</div>
+
 <script>
 const assetFields     = {{ active_assets | map(attribute='key') | list | tojson }};
 const liabilityFields = {{ active_liabilities | map(attribute='key') | list | tojson }};
@@ -137,14 +149,60 @@ function recalc() {
 
 recalc();
 
+// Block Enter from submitting the form from any text input
+document.querySelector('form').addEventListener('keydown', function (e) {
+  if (e.key === 'Enter' && e.target.tagName === 'INPUT') {
+    e.preventDefault();
+  }
+});
+
+// Warn about empty account fields before saving
+(function () {
+  const form       = document.querySelector('form');
+  const modal      = document.getElementById('confirm-modal');
+  const emptyList  = document.getElementById('empty-fields-list');
+  let allowSubmit  = false;
+
+  const accountLabels = {
+    {% for acct in active_assets + active_liabilities %}
+    '{{ acct.key }}': '{{ acct.label }}',
+    {% endfor %}
+  };
+
+  form.addEventListener('submit', function (e) {
+    if (allowSubmit) { allowSubmit = false; return; }
+    const empty = [];
+    document.querySelectorAll('[data-account-key]').forEach(function (el) {
+      if (el.value.trim() === '') {
+        empty.push(accountLabels[el.dataset.accountKey] || el.dataset.accountKey);
+      }
+    });
+    if (empty.length > 0) {
+      e.preventDefault();
+      emptyList.innerHTML = empty.map(function (l) { return '<li>' + l + '</li>'; }).join('');
+      modal.style.display = 'flex';
+    }
+  });
+
+  document.getElementById('modal-go-back').addEventListener('click', function () {
+    modal.style.display = 'none';
+  });
+
+  document.getElementById('modal-save-anyway').addEventListener('click', function () {
+    modal.style.display = 'none';
+    allowSubmit = true;
+    form.submit();
+  });
+})();
+
 {% if not editing %}
 (function () {
   const dateInput = document.getElementById('date-input');
   const warning   = document.getElementById('existing-month-warning');
   if (!dateInput) return;
 
-  dateInput.addEventListener('change', async function () {
-    const val = this.value.trim();
+  async function checkMonth() {
+    const val = dateInput.value.trim();
     if (!/^\d{4}-\d{2}$/.test(val)) { warning.style.display = 'none'; return; }
     try {
       const res  = await fetch('/api/month-data?date=' + encodeURIComponent(val));
@@ -171,6 +229,15 @@ recalc();
       }
     } catch (e) {
       warning.style.display = 'none';
+    }
+  }
+
+  dateInput.addEventListener('change', checkMonth);
+
+  dateInput.addEventListener('keydown', function (e) {
+    if (e.key === 'Enter') {
+      e.preventDefault();
+      checkMonth();
     }
   });
 })();
