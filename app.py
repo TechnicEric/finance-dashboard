@@ -1,6 +1,7 @@
 import csv
 import io
 import json
+import re
 import sqlite3
 from datetime import datetime
 from pathlib import Path
@@ -10,8 +11,9 @@ from flask import Flask, Response, redirect, render_template, request, url_for
 app = Flask(__name__)
 DB_PATH = Path(__file__).parent / "data" / "finances.db"
 
-ACCOUNTS = ["checking", "saving", "k401", "roth", "hsa", "robinhood", "crypto", "car"]
-ACCOUNT_LABELS = {
+# Used only for seeding the accounts table on first run
+_SEED_ACCOUNTS = ["checking", "saving", "k401", "roth", "hsa", "robinhood", "crypto", "car"]
+_SEED_LABELS = {
     "checking": "Checking",
     "saving": "Savings",
     "k401": "401(k)",
@@ -21,12 +23,64 @@ ACCOUNT_LABELS = {
     "crypto": "Crypto",
     "car": "Car",
 }
+_SEED_COLORS = {
+    "checking": "#6366f1",
+    "saving": "#22d3ee",
+    "k401": "#22c55e",
+    "roth": "#f59e0b",
+    "hsa": "#ec4899",
+    "robinhood": "#8b5cf6",
+    "crypto": "#14b8a6",
+    "car": "#f97316",
+}
+_EXTRA_COLORS = ["#a855f7", "#ef4444", "#84cc16", "#06b6d4", "#fb923c", "#34d399"]
 
 
 def get_db():
     conn = sqlite3.connect(DB_PATH)
     conn.row_factory = sqlite3.Row
     return conn
+
+
+def init_db():
+    conn = get_db()
+    conn.execute("""
+        CREATE TABLE IF NOT EXISTS accounts (
+            id INTEGER PRIMARY KEY AUTOINCREMENT,
+            key TEXT UNIQUE NOT NULL,
+            label TEXT NOT NULL,
+            is_active INTEGER NOT NULL DEFAULT 1,
+            sort_order INTEGER NOT NULL DEFAULT 0,
+            color TEXT NOT NULL DEFAULT '#94a3b8'
+        )
+    """)
+    count = conn.execute("SELECT COUNT(*) FROM accounts").fetchone()[0]
+    if count == 0:
+        for i, key in enumerate(_SEED_ACCOUNTS):
+            conn.execute(
+                "INSERT INTO accounts (key, label, is_active, sort_order, color) VALUES (?, ?, 1, ?, ?)",
+                (key, _SEED_LABELS[key], i, _SEED_COLORS[key]),
+            )
+    conn.commit()
+    conn.close()
+
+
+def get_active_accounts():
+    conn = get_db()
+    rows = conn.execute(
+        "SELECT key, label, color FROM accounts WHERE is_active=1 ORDER BY sort_order"
+    ).fetchall()
+    conn.close()
+    return [dict(r) for r in rows]
+
+
+def get_all_accounts():
+    conn = get_db()
+    rows = conn.execute(
+        "SELECT key, label, color, is_active FROM accounts ORDER BY sort_order"
+    ).fetchall()
+    conn.close()
+    return [dict(r) for r in rows]
 
 
 def all_snapshots():
@@ -53,20 +107,20 @@ def index():
     latest = rows[-1] if rows else {}
     prev = rows[-2] if len(rows) >= 2 else {}
 
-    # Net worth over time for chart
-    dates = [r["date"][:7] for r in rows]  # YYYY-MM
+    active_accounts = get_active_accounts()
+    all_accounts = get_all_accounts()
+
+    dates = [r["date"][:7] for r in rows]
     net_worths = [r["net_worth"] for r in rows]
 
-    # Month-over-month change
     change = None
     if latest.get("net_worth") and prev.get("net_worth"):
         change = latest["net_worth"] - prev["net_worth"]
 
-    # Account breakdown for current month (exclude nulls and zeros)
     breakdown = {
-        ACCOUNT_LABELS[k]: latest.get(k)
-        for k in ACCOUNTS
-        if latest.get(k) and latest.get(k) > 0
+        a["label"]: latest.get(a["key"])
+        for a in active_accounts
+        if latest.get(a["key"]) and latest.get(a["key"]) > 0
     }
 
     chart_data = json.dumps({"dates": dates, "net_worths": net_worths})
@@ -78,13 +132,15 @@ def index():
         breakdown=json.dumps(breakdown),
         chart_data=chart_data,
         all_data=json.dumps(rows),
-        account_labels=ACCOUNT_LABELS,
-        accounts=ACCOUNTS,
+        active_accounts=active_accounts,
+        all_accounts=all_accounts,
     )
 
 
 @app.route("/entry", methods=["GET", "POST"])
 def entry():
+    active_accounts = get_active_accounts()
+
     if request.method == "POST":
         form = request.form
         raw_date = form.get("date", "").strip()
@@ -92,52 +148,72 @@ def entry():
             dt = datetime.strptime(raw_date, "%Y-%m")
             date_str = dt.strftime("%Y-%m-01")
         except ValueError:
-            return render_template("entry.html", error="Invalid date format. Use YYYY-MM.", account_labels=ACCOUNT_LABELS, accounts=ACCOUNTS)
+            return render_template(
+                "entry.html",
+                error="Invalid date format. Use YYYY-MM.",
+                active_accounts=active_accounts,
+                editing=None,
+                prefill_date=raw_date,
+            )
 
         def parse_field(name):
             val = form.get(name, "").strip().replace("$", "").replace(",", "")
             return float(val) if val else None
 
         conn = get_db()
+
+        # Read existing record to preserve inactive account data
+        existing = conn.execute(
+            "SELECT * FROM monthly_snapshots WHERE date = ?", (date_str,)
+        ).fetchone()
+        existing_data = dict(existing) if existing else {}
+
+        all_accts = get_all_accounts()
+        active_keys = {a["key"] for a in active_accounts}
+
+        data = {
+            "date": date_str,
+            "salary": parse_field("salary"),
+            "rent": parse_field("rent"),
+            "career_label": form.get("career_label", "").strip() or None,
+        }
+
+        for acct in all_accts:
+            key = acct["key"]
+            if key in active_keys:
+                data[key] = parse_field(key)
+            else:
+                data[key] = existing_data.get(key)
+
+        net_worth_raw = parse_field("net_worth")
+        if net_worth_raw:
+            data["net_worth"] = net_worth_raw
+        else:
+            total = sum(v for v in (data.get(a["key"]) for a in all_accts) if v)
+            data["net_worth"] = total if total else None
+
+        cols = list(data.keys())
+        placeholders = ["?" for _ in cols]
         conn.execute(
-            """INSERT OR REPLACE INTO monthly_snapshots
-               (date, salary, rent, checking, saving, k401, roth, hsa,
-                robinhood, crypto, car, net_worth, career_label)
-               VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?)""",
-            (
-                date_str,
-                parse_field("salary"),
-                parse_field("rent"),
-                parse_field("checking"),
-                parse_field("saving"),
-                parse_field("k401"),
-                parse_field("roth"),
-                parse_field("hsa"),
-                parse_field("robinhood"),
-                parse_field("crypto"),
-                parse_field("car"),
-                parse_field("net_worth"),
-                form.get("career_label", "").strip() or None,
-            ),
+            f"INSERT OR REPLACE INTO monthly_snapshots ({','.join(cols)}) VALUES ({','.join(placeholders)})",
+            list(data.values()),
         )
         conn.commit()
         conn.close()
         return redirect(url_for("index"))
 
-    # Check if editing an existing month
     month_param = request.args.get("month", "").strip()
     editing = None
     if month_param:
         conn = get_db()
         row = conn.execute(
             "SELECT * FROM monthly_snapshots WHERE date = ?",
-            (month_param + "-01",)
+            (month_param + "-01",),
         ).fetchone()
         conn.close()
         if row:
             editing = dict(row)
 
-    # Pre-fill date: use ?month param, or next month after latest
     if month_param:
         prefill_date = month_param
     else:
@@ -155,10 +231,76 @@ def entry():
         "entry.html",
         editing=editing,
         prefill_date=prefill_date,
-        account_labels=ACCOUNT_LABELS,
-        accounts=ACCOUNTS,
+        active_accounts=active_accounts,
         error=None,
     )
+
+
+@app.route("/accounts")
+def accounts():
+    all_accts = get_all_accounts()
+    return render_template("accounts.html", accounts=all_accts, error=None)
+
+
+@app.route("/accounts/add", methods=["POST"])
+def add_account():
+    key = request.form.get("key", "").strip().lower()
+    label = request.form.get("label", "").strip()
+
+    def render_error(msg):
+        return render_template("accounts.html", accounts=get_all_accounts(), error=msg)
+
+    if not label:
+        return render_error("Display name is required.")
+    if not re.match(r'^[a-z][a-z0-9_]*$', key):
+        return render_error("Key must start with a letter and contain only lowercase letters, numbers, and underscores.")
+
+    conn = get_db()
+    existing = conn.execute("SELECT id FROM accounts WHERE key = ?", (key,)).fetchone()
+    if existing:
+        conn.close()
+        return render_error(f"An account with key '{key}' already exists.")
+
+    # Add column to monthly_snapshots if not already there
+    existing_cols = [c[1] for c in conn.execute("PRAGMA table_info(monthly_snapshots)").fetchall()]
+    if key not in existing_cols:
+        conn.execute(f"ALTER TABLE monthly_snapshots ADD COLUMN {key} REAL")
+
+    max_order = conn.execute("SELECT MAX(sort_order) FROM accounts").fetchone()[0]
+    next_order = (max_order or 0) + 1
+
+    count = conn.execute("SELECT COUNT(*) FROM accounts").fetchone()[0]
+    all_colors = list(_SEED_COLORS.values()) + _EXTRA_COLORS
+    color = all_colors[count % len(all_colors)]
+
+    conn.execute(
+        "INSERT INTO accounts (key, label, is_active, sort_order, color) VALUES (?, ?, 1, ?, ?)",
+        (key, label, next_order, color),
+    )
+    conn.commit()
+    conn.close()
+    return redirect(url_for("accounts"))
+
+
+@app.route("/accounts/<key>/toggle", methods=["POST"])
+def toggle_account(key):
+    conn = get_db()
+    conn.execute("UPDATE accounts SET is_active = 1 - is_active WHERE key = ?", (key,))
+    conn.commit()
+    conn.close()
+    return redirect(url_for("accounts"))
+
+
+@app.route("/accounts/<key>/rename", methods=["POST"])
+def rename_account(key):
+    label = request.form.get("label", "").strip()
+    if not label:
+        return render_template("accounts.html", accounts=get_all_accounts(), error="Display name cannot be empty.")
+    conn = get_db()
+    conn.execute("UPDATE accounts SET label = ? WHERE key = ?", (label, key))
+    conn.commit()
+    conn.close()
+    return redirect(url_for("accounts"))
 
 
 @app.route("/export")
@@ -175,6 +317,8 @@ def export():
         headers={"Content-Disposition": "attachment; filename=finances.csv"},
     )
 
+
+init_db()
 
 if __name__ == "__main__":
     import socket

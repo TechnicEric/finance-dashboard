@@ -1,0 +1,192 @@
+{% extends "base.html" %}
+{% block content %}
+
+<style>
+  .accounts-table {
+    width: 100%;
+    border-collapse: collapse;
+    font-size: 0.9rem;
+  }
+  .accounts-table th {
+    text-align: left;
+    font-size: 0.72rem;
+    font-weight: 600;
+    text-transform: uppercase;
+    letter-spacing: 0.07em;
+    color: var(--muted);
+    padding: 0 12px 12px 0;
+    border-bottom: 1px solid var(--border);
+  }
+  .accounts-table td {
+    padding: 14px 12px 14px 0;
+    border-bottom: 1px solid var(--border);
+    vertical-align: middle;
+  }
+  .accounts-table tr:last-child td { border-bottom: none; }
+  .accounts-table tr.inactive td { opacity: 0.45; }
+  .color-dot {
+    display: inline-block;
+    width: 10px;
+    height: 10px;
+    border-radius: 50%;
+    margin-right: 8px;
+    flex-shrink: 0;
+  }
+  .badge {
+    display: inline-block;
+    font-size: 0.72rem;
+    font-weight: 600;
+    text-transform: uppercase;
+    letter-spacing: 0.05em;
+    padding: 2px 8px;
+    border-radius: 4px;
+  }
+  .badge.active { background: rgba(34,197,94,0.15); color: #22c55e; }
+  .badge.inactive { background: rgba(148,163,184,0.12); color: var(--muted); }
+  .btn-action {
+    background: var(--bg);
+    border: 1px solid var(--border);
+    border-radius: 6px;
+    padding: 5px 12px;
+    color: var(--muted);
+    font-size: 0.78rem;
+    font-weight: 600;
+    cursor: pointer;
+    text-transform: uppercase;
+    letter-spacing: 0.05em;
+    transition: color 0.15s, border-color 0.15s;
+  }
+  .btn-action:hover { color: var(--text); border-color: var(--accent); }
+  code {
+    background: var(--bg);
+    border: 1px solid var(--border);
+    border-radius: 4px;
+    padding: 2px 6px;
+    font-size: 0.82rem;
+    color: var(--muted);
+  }
+  .rename-input {
+    width: 100%;
+    max-width: 220px;
+    background: var(--bg);
+    border: 1px solid var(--accent);
+    border-radius: 6px;
+    padding: 6px 10px;
+    color: var(--text);
+    font-size: 0.9rem;
+    outline: none;
+  }
+</style>
+
+<div class="card">
+  <h2>Accounts</h2>
+
+  {% if error %}
+  <div class="error" style="margin-bottom:16px">{{ error }}</div>
+  {% endif %}
+
+  <table class="accounts-table">
+    <thead>
+      <tr>
+        <th>Name</th>
+        <th>Key</th>
+        <th>Status</th>
+        <th></th>
+      </tr>
+    </thead>
+    <tbody>
+      {% for acct in accounts %}
+      <tr class="{{ '' if acct.is_active else 'inactive' }}" id="row-{{ acct.key }}">
+        <td>
+          <span class="color-dot" style="background:{{ acct.color }}"></span>
+          <span class="label-text">{{ acct.label }}</span>
+          <form method="POST" action="/accounts/{{ acct.key }}/rename"
+                class="rename-form" style="display:none;margin-top:6px">
+            <input type="text" name="label" value="{{ acct.label }}"
+                   class="rename-input" required autocomplete="off">
+            <div style="display:flex;gap:6px;margin-top:6px">
+              <button type="submit" class="btn-action" style="color:var(--text);border-color:var(--accent)">Save</button>
+              <button type="button" class="btn-action btn-cancel">Cancel</button>
+            </div>
+          </form>
+        </td>
+        <td><code>{{ acct.key }}</code></td>
+        <td>
+          <span class="badge {{ 'active' if acct.is_active else 'inactive' }}">
+            {{ "Active" if acct.is_active else "Inactive" }}
+          </span>
+        </td>
+        <td style="white-space:nowrap">
+          <button type="button" class="btn-action btn-rename" style="margin-right:6px">Rename</button>
+          <form method="POST" action="/accounts/{{ acct.key }}/toggle" style="display:inline">
+            <button type="submit" class="btn-action">
+              {{ "Deactivate" if acct.is_active else "Reactivate" }}
+            </button>
+          </form>
+        </td>
+      </tr>
+      {% endfor %}
+    </tbody>
+  </table>
+</div>
+
+<div class="card">
+  <h2>Add New Account</h2>
+  <p class="hint" style="margin-bottom:20px">
+    Adding an account creates a new field in the entry form. Existing months will show no value for the new account until you fill them in.
+  </p>
+  <form method="POST" action="/accounts/add">
+    <div class="form-grid" style="max-width:520px">
+      <div class="field">
+        <label>Display Name *</label>
+        <input type="text" name="label" placeholder="Real Estate" required autocomplete="off">
+      </div>
+      <div class="field">
+        <label>Key *</label>
+        <input type="text" name="key" placeholder="real_estate" id="key-input" required autocomplete="off">
+        <div class="hint">Letters, numbers, underscores only. Auto-filled from name.</div>
+      </div>
+    </div>
+    <button type="submit" style="margin-top:4px">Add Account</button>
+  </form>
+</div>
+
+<script>
+// Inline rename toggle
+document.querySelectorAll('.btn-rename').forEach(btn => {
+  const row = btn.closest('tr');
+  const labelText = row.querySelector('.label-text');
+  const renameForm = row.querySelector('.rename-form');
+  const cancelBtn = row.querySelector('.btn-cancel');
+
+  btn.addEventListener('click', () => {
+    labelText.style.display = 'none';
+    btn.style.display = 'none';
+    renameForm.style.display = 'block';
+    renameForm.querySelector('input').focus();
+  });
+
+  cancelBtn.addEventListener('click', () => {
+    renameForm.style.display = 'none';
+    labelText.style.display = '';
+    btn.style.display = '';
+  });
+});
+
+// Add account key auto-fill
+const labelInput = document.querySelector('input[name="label"]');
+const keyInput   = document.getElementById('key-input');
+let keyEdited = false;
+
+keyInput.addEventListener('input', () => { keyEdited = true; });
+labelInput.addEventListener('input', () => {
+  if (!keyEdited) {
+    keyInput.value = labelInput.value
+      .toLowerCase()
+      .replace(/\s+/g, '_')
+      .replace(/[^a-z0-9_]/g, '')
+      .replace(/^[^a-z]+/, '');
+  }
+});
+</script>
+{% endblock %}

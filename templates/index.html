@@ -62,11 +62,11 @@
        onmouseout="this.style.color='var(--muted)';this.style.borderColor='var(--border)'">Edit</a>
   </div>
   <div class="stat-grid" style="margin-bottom:0" id="balances-grid">
-    {% for key in accounts %}
-      {% set val = latest.get(key) %}
+    {% for acct in active_accounts %}
+      {% set val = latest.get(acct.key) %}
       {% if val is not none %}
       <div class="stat">
-        <div class="label">{{ account_labels[key] }}</div>
+        <div class="label">{{ acct.label }}</div>
         <div class="value" style="font-size:1.1rem">${{ "{:,.0f}".format(val) }}</div>
       </div>
       {% endif %}
@@ -78,15 +78,13 @@
 const chartData = {{ chart_data | safe }};
 const allData   = {{ all_data | safe }};
 
-const ACCOUNTS = ['checking','saving','k401','roth','hsa','robinhood','crypto','car'];
-const LABELS   = {
-  checking:'Checking', saving:'Savings', k401:'401(k)', roth:'Roth IRA',
-  hsa:'HSA', robinhood:'Robinhood', crypto:'Crypto', car:'Car',
-};
-const COLORS = {
-  checking:'#6366f1', saving:'#22d3ee', k401:'#22c55e', roth:'#f59e0b',
-  hsa:'#ec4899', robinhood:'#8b5cf6', crypto:'#14b8a6', car:'#f97316',
-};
+const ALL_ACCOUNTS    = {{ all_accounts | tojson }};
+const ACTIVE_ACCOUNTS = {{ active_accounts | tojson }};
+
+// Build lookup maps from the DB-driven account lists
+const LABELS = {};
+const COLORS = {};
+ALL_ACCOUNTS.forEach(a => { LABELS[a.key] = a.label; COLORS[a.key] = a.color; });
 
 function fmt(n) {
   return n != null ? '$' + Math.round(n).toLocaleString('en-US') : '—';
@@ -131,17 +129,17 @@ Plotly.newPlot('nw-chart', [
 document.getElementById('nw-chart').style.cursor = 'pointer';
 
 // ── Breakdown donut (initialised from latest snapshot) ───────────────────────
-function buildBreakdown(snap) {
+function buildBreakdown(snap, accountList) {
   const labels = [], values = [], colors = [];
-  ACCOUNTS.forEach(key => {
-    const val = snap[key];
-    if (val != null && val > 0) { labels.push(LABELS[key]); values.push(val); colors.push(COLORS[key]); }
+  accountList.forEach(a => {
+    const val = snap[a.key];
+    if (val != null && val > 0) { labels.push(a.label); values.push(val); colors.push(a.color); }
   });
   return { labels, values, colors };
 }
 
 const initSnap = allData.length ? allData[allData.length - 1] : {};
-const { labels: iL, values: iV, colors: iC } = buildBreakdown(initSnap);
+const { labels: iL, values: iV, colors: iC } = buildBreakdown(initSnap, ACTIVE_ACCOUNTS);
 
 Plotly.newPlot('breakdown-chart', [{
   labels: iL, values: iV,
@@ -185,8 +183,8 @@ function updateForMonth(idx) {
   editBtn.href = '/entry?month=' + dateLabel;
   editBtn.style.display = 'inline-block';
 
-  // Donut
-  const { labels, values, colors } = buildBreakdown(snap);
+  // Donut — use all accounts so historical months show complete data
+  const { labels, values, colors } = buildBreakdown(snap, ALL_ACCOUNTS);
   Plotly.react('breakdown-chart', [{
     labels, values,
     type: 'pie', hole: 0.52,
@@ -200,15 +198,15 @@ function updateForMonth(idx) {
     showlegend: false, font: { family: '-apple-system, sans-serif' }, height: 320,
   });
 
-  // Balances grid
+  // Balances grid — use all accounts so historical months show complete data
   const grid = document.getElementById('balances-grid');
   grid.innerHTML = '';
-  ACCOUNTS.forEach(key => {
-    const val = snap[key];
+  ALL_ACCOUNTS.forEach(a => {
+    const val = snap[a.key];
     if (val != null) {
       const div = document.createElement('div');
       div.className = 'stat';
-      div.innerHTML = `<div class="label">${LABELS[key]}</div><div class="value" style="font-size:1.1rem">${fmt(val)}</div>`;
+      div.innerHTML = `<div class="label">${a.label}</div><div class="value" style="font-size:1.1rem">${fmt(val)}</div>`;
       grid.appendChild(div);
     }
   });
@@ -220,15 +218,15 @@ function updateForMonth(idx) {
 // ── Account trends chart ──────────────────────────────────────────────────────
 const dates = allData.map(s => s.date.substring(0, 7));
 
-const trendsTraces = ACCOUNTS.map(key => ({
+const trendsTraces = ALL_ACCOUNTS.map(a => ({
   x: dates,
-  y: allData.map(s => (s[key] > 0) ? s[key] : null),
-  name: LABELS[key],
+  y: allData.map(s => (s[a.key] > 0) ? s[a.key] : null),
+  name: a.label,
   type: 'scatter',
   mode: 'lines',
-  line: { color: COLORS[key], width: 2 },
+  line: { color: a.color, width: 2 },
   connectgaps: false,
-  hovertemplate: '<b>%{x}</b><br>' + LABELS[key] + ': $%{y:,.0f}<extra></extra>',
+  hovertemplate: '<b>%{x}</b><br>' + a.label + ': $%{y:,.0f}<extra></extra>',
 }));
 
 Plotly.newPlot('trends-chart', trendsTraces, {
@@ -243,12 +241,12 @@ Plotly.newPlot('trends-chart', trendsTraces, {
 
 // Render toggle buttons
 const togglesEl = document.getElementById('trends-toggles');
-ACCOUNTS.forEach((key, idx) => {
+ALL_ACCOUNTS.forEach((a, idx) => {
   const btn = document.createElement('button');
-  btn.textContent = LABELS[key];
+  btn.textContent = a.label;
   btn.dataset.active = 'true';
   Object.assign(btn.style, {
-    background: COLORS[key], color: '#fff', border: '2px solid ' + COLORS[key],
+    background: a.color, color: '#fff', border: '2px solid ' + a.color,
     borderRadius: '6px', padding: '4px 12px', fontSize: '0.78rem', fontWeight: '600',
     cursor: 'pointer', transition: 'opacity 0.15s',
   });

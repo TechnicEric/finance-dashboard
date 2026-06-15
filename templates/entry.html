@@ -52,12 +52,12 @@
     <h2 style="margin-bottom:16px">Account Balances</h2>
 
     <div class="form-grid">
-      {% for key in accounts %}
+      {% for acct in active_accounts %}
       <div class="field">
-        <label>{{ account_labels[key] }}</label>
-        <input type="text" name="{{ key }}"
+        <label>{{ acct.label }}</label>
+        <input type="text" name="{{ acct.key }}"
                {% if editing %}
-               value="{{ '{:,.0f}'.format(editing[key]) if editing.get(key) is not none and editing[key] != 0 else '' }}"
+               value="{{ '{:,.0f}'.format(editing[acct.key]) if editing.get(acct.key) is not none and editing[acct.key] != 0 else '' }}"
                {% else %}
                placeholder="0"
                {% endif %}>
@@ -86,7 +86,7 @@
 </div>
 
 <script>
-const accountFields = {{ accounts | tojson }};
+const accountFields = {{ active_accounts | map(attribute='key') | list | tojson }};
 const netWorthInput = document.querySelector('input[name="net_worth"]');
 
 function recalc() {
