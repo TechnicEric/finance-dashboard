@@ -87,13 +87,9 @@
 
     <div style="border-top: 1px solid #2a2d3a; margin: 24px 0;"></div>
     <div class="field" style="max-width:280px">
-      <label>Net Worth (leave blank to auto-calculate)</label>
-      <input type="text" name="net_worth"
-             {% if editing %}
-             value="{{ '{:,.0f}'.format(editing.net_worth) if editing.net_worth else '' }}"
-             {% endif %}
-             placeholder="auto-calculated">
-      <div class="hint">If left blank, assets minus debts is used.</div>
+      <label>Net Worth</label>
+      <div id="net-worth-display" style="font-size:1.25rem;font-weight:600;padding:8px 0;color:var(--text)">—</div>
+      <input type="hidden" name="net_worth" id="net-worth-hidden">
     </div>
 
     <div style="display:flex;gap:12px;align-items:center;margin-top:8px">
@@ -108,7 +104,8 @@
 <script>
 const assetFields     = {{ active_assets | map(attribute='key') | list | tojson }};
 const liabilityFields = {{ active_liabilities | map(attribute='key') | list | tojson }};
-const netWorthInput   = document.querySelector('input[name="net_worth"]');
+const netWorthDisplay = document.getElementById('net-worth-display');
+const netWorthHidden  = document.getElementById('net-worth-hidden');
 
 function parseVal(name) {
   const el = document.querySelector(`input[name="${name}"]`);
@@ -116,23 +113,19 @@ function parseVal(name) {
 }
 
 function recalc() {
-  if (netWorthInput.value.trim()) return;
   const assets = assetFields.reduce((s, n) => s + parseVal(n), 0);
   const debts  = liabilityFields.reduce((s, n) => s + parseVal(n), 0);
   const net = assets - debts;
   if (assets > 0 || debts > 0) {
-    netWorthInput.placeholder = '$' + net.toLocaleString('en-US', {maximumFractionDigits: 0});
+    netWorthDisplay.textContent = '$' + net.toLocaleString('en-US', {maximumFractionDigits: 0});
+    netWorthDisplay.style.color = net >= 0 ? 'var(--text)' : '#ef4444';
+    netWorthHidden.value = net.toFixed(2);
+  } else {
+    netWorthDisplay.textContent = '—';
+    netWorthDisplay.style.color = 'var(--text)';
+    netWorthHidden.value = '';
   }
 }
-
-document.querySelector('form').addEventListener('submit', function() {
-  if (!netWorthInput.value.trim()) {
-    const assets = assetFields.reduce((s, n) => s + parseVal(n), 0);
-    const debts  = liabilityFields.reduce((s, n) => s + parseVal(n), 0);
-    const net = assets - debts;
-    if (assets > 0 || debts > 0) netWorthInput.value = net.toFixed(2);
-  }
-});
 
 [...assetFields, ...liabilityFields].forEach(name => {
   document.querySelector(`input[name="${name}"]`)?.addEventListener('input', recalc);
