@@ -117,6 +117,9 @@
 
 {% set asset_accounts     = accounts | selectattr('account_type', 'equalto', 'asset') | list %}
 {% set liability_accounts = accounts | selectattr('account_type', 'equalto', 'liability') | list %}
+{% set cash_flow_accounts      = accounts | selectattr('account_type', 'equalto', 'cash_flow') | list %}
+{% set expense_accounts        = accounts | selectattr('account_type', 'equalto', 'expense') | list %}
+{% set miscellaneous_accounts  = accounts | selectattr('account_type', 'equalto', 'miscellaneous') | list %}
 
 {% if error %}
 <div class="error" style="margin-bottom:16px">{{ error }}</div>
@@ -233,6 +236,180 @@
 </div>
 
 <div class="card">
+  <h2 style="color:#22c55e">Cash Flow Accounts</h2>
+  <p class="hint" style="margin-bottom:16px">Income sources tracked each month (salary, freelance, rental, etc.)</p>
+
+  {% if cash_flow_accounts %}
+  <table class="accounts-table">
+    <thead>
+      <tr>
+        <th>Name</th>
+        <th>Key</th>
+        <th>Status</th>
+        <th></th>
+      </tr>
+    </thead>
+    <tbody>
+      {% for acct in cash_flow_accounts %}
+      <tr class="{{ '' if acct.is_active else 'inactive' }}" id="row-{{ acct.key }}">
+        <td>
+          <span class="color-dot" style="background:{{ acct.color }}"></span>
+          <span class="label-text">{{ acct.label }}</span>
+          <form method="POST" action="/accounts/{{ acct.key }}/rename"
+                class="rename-form" style="display:none;margin-top:6px">
+            <input type="text" name="label" value="{{ acct.label }}"
+                   class="rename-input" required autocomplete="off">
+            <div style="display:flex;gap:6px;margin-top:6px">
+              <button type="submit" class="btn-action" style="color:var(--text);border-color:var(--accent)">Save</button>
+              <button type="button" class="btn-action btn-cancel">Cancel</button>
+            </div>
+          </form>
+        </td>
+        <td><code>{{ acct.key }}</code></td>
+        <td>
+          <span class="badge {{ 'active' if acct.is_active else 'inactive' }}">
+            {{ "Active" if acct.is_active else "Inactive" }}
+          </span>
+        </td>
+        <td style="white-space:nowrap">
+          <button type="button" class="btn-action btn-rename" style="margin-right:6px">Rename</button>
+          <form method="POST" action="/accounts/{{ acct.key }}/toggle" style="display:inline">
+            <button type="submit" class="btn-action">
+              {{ "Deactivate" if acct.is_active else "Reactivate" }}
+            </button>
+          </form>
+          <button type="button" class="btn-action btn-delete"
+                  data-key="{{ acct.key }}"
+                  data-label="{{ acct.label }}"
+                  data-months="{{ months_data[acct.key] }}"
+                  style="margin-left:6px" title="Delete account">&#x1F5D1;</button>
+        </td>
+      </tr>
+      {% endfor %}
+    </tbody>
+  </table>
+  {% else %}
+  <p class="hint">No cash flow accounts yet. Add one below.</p>
+  {% endif %}
+</div>
+
+<div class="card">
+  <h2 style="color:#f97316">Expense Accounts</h2>
+  <p class="hint" style="margin-bottom:16px">Monthly recurring costs (rent, subscriptions, etc.)</p>
+
+  {% if expense_accounts %}
+  <table class="accounts-table">
+    <thead>
+      <tr>
+        <th>Name</th>
+        <th>Key</th>
+        <th>Status</th>
+        <th></th>
+      </tr>
+    </thead>
+    <tbody>
+      {% for acct in expense_accounts %}
+      <tr class="{{ '' if acct.is_active else 'inactive' }}" id="row-{{ acct.key }}">
+        <td>
+          <span class="color-dot" style="background:{{ acct.color }}"></span>
+          <span class="label-text">{{ acct.label }}</span>
+          <form method="POST" action="/accounts/{{ acct.key }}/rename"
+                class="rename-form" style="display:none;margin-top:6px">
+            <input type="text" name="label" value="{{ acct.label }}"
+                   class="rename-input" required autocomplete="off">
+            <div style="display:flex;gap:6px;margin-top:6px">
+              <button type="submit" class="btn-action" style="color:var(--text);border-color:var(--accent)">Save</button>
+              <button type="button" class="btn-action btn-cancel">Cancel</button>
+            </div>
+          </form>
+        </td>
+        <td><code>{{ acct.key }}</code></td>
+        <td>
+          <span class="badge {{ 'active' if acct.is_active else 'inactive' }}">
+            {{ "Active" if acct.is_active else "Inactive" }}
+          </span>
+        </td>
+        <td style="white-space:nowrap">
+          <button type="button" class="btn-action btn-rename" style="margin-right:6px">Rename</button>
+          <form method="POST" action="/accounts/{{ acct.key }}/toggle" style="display:inline">
+            <button type="submit" class="btn-action">
+              {{ "Deactivate" if acct.is_active else "Reactivate" }}
+            </button>
+          </form>
+          <button type="button" class="btn-action btn-delete"
+                  data-key="{{ acct.key }}"
+                  data-label="{{ acct.label }}"
+                  data-months="{{ months_data[acct.key] }}"
+                  style="margin-left:6px" title="Delete account">&#x1F5D1;</button>
+        </td>
+      </tr>
+      {% endfor %}
+    </tbody>
+  </table>
+  {% else %}
+  <p class="hint">No expense accounts yet. Add one below.</p>
+  {% endif %}
+</div>
+
+<div class="card">
+  <h2 style="color:#94a3b8">Miscellaneous Accounts</h2>
+  <p class="hint" style="margin-bottom:16px">Anything that doesn't fit neatly into the other categories.</p>
+
+  {% if miscellaneous_accounts %}
+  <table class="accounts-table">
+    <thead>
+      <tr>
+        <th>Name</th>
+        <th>Key</th>
+        <th>Status</th>
+        <th></th>
+      </tr>
+    </thead>
+    <tbody>
+      {% for acct in miscellaneous_accounts %}
+      <tr class="{{ '' if acct.is_active else 'inactive' }}" id="row-{{ acct.key }}">
+        <td>
+          <span class="color-dot" style="background:{{ acct.color }}"></span>
+          <span class="label-text">{{ acct.label }}</span>
+          <form method="POST" action="/accounts/{{ acct.key }}/rename"
+                class="rename-form" style="display:none;margin-top:6px">
+            <input type="text" name="label" value="{{ acct.label }}"
+                   class="rename-input" required autocomplete="off">
+            <div style="display:flex;gap:6px;margin-top:6px">
+              <button type="submit" class="btn-action" style="color:var(--text);border-color:var(--accent)">Save</button>
+              <button type="button" class="btn-action btn-cancel">Cancel</button>
+            </div>
+          </form>
+        </td>
+        <td><code>{{ acct.key }}</code></td>
+        <td>
+          <span class="badge {{ 'active' if acct.is_active else 'inactive' }}">
+            {{ "Active" if acct.is_active else "Inactive" }}
+          </span>
+        </td>
+        <td style="white-space:nowrap">
+          <button type="button" class="btn-action btn-rename" style="margin-right:6px">Rename</button>
+          <form method="POST" action="/accounts/{{ acct.key }}/toggle" style="display:inline">
+            <button type="submit" class="btn-action">
+              {{ "Deactivate" if acct.is_active else "Reactivate" }}
+            </button>
+          </form>
+          <button type="button" class="btn-action btn-delete"
+                  data-key="{{ acct.key }}"
+                  data-label="{{ acct.label }}"
+                  data-months="{{ months_data[acct.key] }}"
+                  style="margin-left:6px" title="Delete account">&#x1F5D1;</button>
+        </td>
+      </tr>
+      {% endfor %}
+    </tbody>
+  </table>
+  {% else %}
+  <p class="hint">No miscellaneous accounts yet. Add one below.</p>
+  {% endif %}
+</div>
+
+<div class="card">
   <h2>Add New Account</h2>
   <p class="hint" style="margin-bottom:20px">
     Adding an account creates a new field in the entry form. Existing months will show no value for the new account until you fill them in.
@@ -248,6 +425,9 @@
         <select name="account_type" style="width:100%;background:var(--bg);border:1px solid var(--border);border-radius:8px;padding:10px 14px;color:var(--text);font-size:0.95rem;outline:none;">
           <option value="asset">Asset</option>
           <option value="liability">Liability (Debt)</option>
+          <option value="cash_flow">Cash Flow (Income)</option>
+          <option value="expense">Expense (Monthly Cost)</option>
+          <option value="miscellaneous">Miscellaneous</option>
         </select>
       </div>
       <div class="field">

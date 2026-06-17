@@ -35,31 +35,70 @@
         {% endif %}
       </div>
       <div class="field">
-        <label>Salary (annual)</label>
-        <input type="text" name="salary"
-               {% if editing %}
-               value="{{ editing.salary | int if editing.salary else '' }}"
-               {% else %}
-               placeholder="{{ '{:,.0f}'.format(editing.salary) if editing and editing.salary else '' }}"
-               {% endif %}>
-      </div>
-      <div class="field">
-        <label>Rent (monthly)</label>
-        <input type="text" name="rent"
-               {% if editing %}
-               value="{{ editing.rent | int if editing.rent else '' }}"
-               {% else %}
-               placeholder=""
-               {% endif %}>
-      </div>
-      <div class="field">
-        <label>Career Label</label>
-        <input type="text" name="career_label"
+        <label>Life Update</label>
+        <input type="text" name="career_label" maxlength="200"
                value="{{ editing.career_label if editing and editing.career_label else '' }}"
-               placeholder="e.g. Promoted to Senior">
-        <div class="hint">Optional — marks a career milestone on charts</div>
+               placeholder="e.g. New job, moved cities, got married">
+        <div class="hint">Optional — marks a life milestone on charts</div>
       </div>
     </div>
+
+    {% if active_cash_flows %}
+    <div style="border-top: 1px solid #2a2d3a; margin: 24px 0;"></div>
+    <h2 style="margin-bottom:4px">Cash Flow</h2>
+    <p class="hint" style="margin-bottom:16px">Income sources (salary, freelance, rental income, etc.)</p>
+    <div class="form-grid">
+      {% for acct in active_cash_flows %}
+      <div class="field">
+        <label>{{ acct.label }}</label>
+        <input type="text" name="{{ acct.key }}" data-account-key="{{ acct.key }}"
+               {% if editing %}
+               value="{{ '{:,.0f}'.format(editing[acct.key]) if editing.get(acct.key) is not none and editing[acct.key] != 0 else '' }}"
+               {% else %}
+               placeholder="0"
+               {% endif %}>
+      </div>
+      {% endfor %}
+    </div>
+    {% endif %}
+
+    {% if active_expenses %}
+    <div style="border-top: 1px solid #2a2d3a; margin: 24px 0;"></div>
+    <h2 style="margin-bottom:4px">Expenses</h2>
+    <p class="hint" style="margin-bottom:16px">Monthly recurring costs (rent, subscriptions, etc.)</p>
+    <div class="form-grid">
+      {% for acct in active_expenses %}
+      <div class="field">
+        <label>{{ acct.label }}</label>
+        <input type="text" name="{{ acct.key }}" data-account-key="{{ acct.key }}"
+               {% if editing %}
+               value="{{ '{:,.0f}'.format(editing[acct.key]) if editing.get(acct.key) is not none and editing[acct.key] != 0 else '' }}"
+               {% else %}
+               placeholder="0"
+               {% endif %}>
+      </div>
+      {% endfor %}
+    </div>
+    {% endif %}
+
+    {% if active_miscellaneous %}
+    <div style="border-top: 1px solid #2a2d3a; margin: 24px 0;"></div>
+    <h2 style="margin-bottom:4px">Miscellaneous</h2>
+    <p class="hint" style="margin-bottom:16px">Anything that doesn't fit elsewhere.</p>
+    <div class="form-grid">
+      {% for acct in active_miscellaneous %}
+      <div class="field">
+        <label>{{ acct.label }}</label>
+        <input type="text" name="{{ acct.key }}" data-account-key="{{ acct.key }}"
+               {% if editing %}
+               value="{{ '{:,.0f}'.format(editing[acct.key]) if editing.get(acct.key) is not none and editing[acct.key] != 0 else '' }}"
+               {% else %}
+               placeholder="0"
+               {% endif %}>
+      </div>
+      {% endfor %}
+    </div>
+    {% endif %}
 
     <div style="border-top: 1px solid #2a2d3a; margin: 24px 0;"></div>
     <h2 style="margin-bottom:16px">Account Balances</h2>
@@ -129,6 +168,8 @@
 <script>
 const assetFields     = {{ active_assets | map(attribute='key') | list | tojson }};
 const liabilityFields = {{ active_liabilities | map(attribute='key') | list | tojson }};
+const cashFlowFields  = {{ active_cash_flows | map(attribute='key') | list | tojson }};
+const expenseFields   = {{ active_expenses | map(attribute='key') | list | tojson }};
 const netWorthDisplay = document.getElementById('net-worth-display');
 const netWorthHidden  = document.getElementById('net-worth-hidden');
 
@@ -173,7 +214,7 @@ document.querySelector('form').addEventListener('keydown', function (e) {
   let allowSubmit  = false;
 
   const accountLabels = {
-    {% for acct in active_assets + active_liabilities %}
+    {% for acct in active_assets + active_liabilities + active_cash_flows + active_expenses + active_miscellaneous %}
     '{{ acct.key }}': '{{ acct.label }}',
     {% endfor %}
   };
@@ -219,12 +260,8 @@ document.querySelector('form').addEventListener('keydown', function (e) {
       if (json.exists) {
         warning.style.display = 'block';
         const d = json.data;
-        const salary = document.querySelector('input[name="salary"]');
-        const rent   = document.querySelector('input[name="rent"]');
-        const label  = document.querySelector('input[name="career_label"]');
-        if (salary) salary.value = d.salary ? Math.round(d.salary) : '';
-        if (rent)   rent.value   = d.rent   ? Math.round(d.rent)   : '';
-        if (label)  label.value  = d.career_label ?? '';
+        const label = document.querySelector('input[name="career_label"]');
+        if (label) label.value = d.career_label ?? '';
         document.querySelectorAll('[data-account-key]').forEach(el => {
           const key = el.dataset.accountKey;
           const raw = d[key];

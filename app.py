@@ -70,6 +70,18 @@ def init_db():
     if "account_type" not in cols:
         conn.execute("ALTER TABLE accounts ADD COLUMN account_type TEXT NOT NULL DEFAULT 'asset'")
         conn.commit()
+    # Migrate salary → cash_flow account and rent → expense account
+    for key, label, atype, color in [
+        ("salary", "Salary (annual)", "cash_flow", "#22c55e"),
+        ("rent",   "Rent (monthly)",  "expense",   "#ef4444"),
+    ]:
+        if not conn.execute("SELECT id FROM accounts WHERE key=?", (key,)).fetchone():
+            max_order = conn.execute("SELECT MAX(sort_order) FROM accounts").fetchone()[0] or 0
+            conn.execute(
+                "INSERT INTO accounts (key, label, is_active, sort_order, color, account_type) VALUES (?,?,1,?,?,?)",
+                (key, label, max_order + 1, color, atype),
+            )
+    conn.commit()
     conn.close()
 
 
@@ -119,6 +131,8 @@ def index():
     all_accounts = get_all_accounts()
     all_assets      = [a for a in all_accounts if a["account_type"] == "asset"]
     all_liabilities = [a for a in all_accounts if a["account_type"] == "liability"]
+    all_cash_flows  = [a for a in all_accounts if a["account_type"] == "cash_flow"]
+    all_expenses    = [a for a in all_accounts if a["account_type"] == "expense"]
 
     dates = [r["date"][:7] for r in rows]
     net_worths = [r["net_worth"] for r in rows]
@@ -135,6 +149,12 @@ def index():
         if a.get("account_type") == "asset" and latest.get(a["key"]) and latest.get(a["key"]) > 0
     }
 
+    active_cash_flows = [a for a in active_accounts if a["account_type"] == "cash_flow"]
+    active_expenses   = [a for a in active_accounts if a["account_type"] == "expense"]
+    total_income     = sum(latest.get(a["key"]) or 0 for a in active_cash_flows)
+    total_expenses   = sum(latest.get(a["key"]) or 0 for a in active_expenses)
+    net_cash_flow    = total_income - total_expenses if (total_income or total_expenses) else None
+
     chart_data = json.dumps({"dates": dates, "net_worths": net_worths})
 
     return render_template(
@@ -149,6 +169,11 @@ def index():
         all_accounts=all_accounts,
         all_assets=all_assets,
         all_liabilities=all_liabilities,
+        all_cash_flows=all_cash_flows,
+        all_expenses=all_expenses,
+        total_income=total_income,
+        total_expenses=total_expenses,
+        net_cash_flow=net_cash_flow,
     )
 
 
@@ -157,6 +182,9 @@ def entry():
     active_accounts = get_active_accounts()
     active_assets      = [a for a in active_accounts if a["account_type"] == "asset"]
     active_liabilities = [a for a in active_accounts if a["account_type"] == "liability"]
+    active_cash_flows    = [a for a in active_accounts if a["account_type"] == "cash_flow"]
+    active_expenses      = [a for a in active_accounts if a["account_type"] == "expense"]
+    active_miscellaneous = [a for a in active_accounts if a["account_type"] == "miscellaneous"]
 
     if request.method == "POST":
         form = request.form
@@ -171,8 +199,12 @@ def entry():
                 active_accounts=active_accounts,
                 active_assets=active_assets,
                 active_liabilities=active_liabilities,
+                active_cash_flows=active_cash_flows,
+                active_expenses=active_expenses,
+                active_miscellaneous=active_miscellaneous,
                 editing=None,
                 prefill_date=raw_date,
+                month_options={},
             )
 
         def parse_field(name):
@@ -192,9 +224,7 @@ def entry():
 
         data = {
             "date": date_str,
-            "salary": parse_field("salary"),
-            "rent": parse_field("rent"),
-            "career_label": form.get("career_label", "").strip() or None,
+            "career_label": re.sub(r'[\x00-\x1f\x7f]', '', form.get("career_label", "").strip())[:200] or None,
         }
 
         for acct in all_accts:
@@ -281,6 +311,9 @@ def entry():
         active_accounts=active_accounts,
         active_assets=active_assets,
         active_liabilities=active_liabilities,
+        active_cash_flows=active_cash_flows,
+        active_expenses=active_expenses,
+        active_miscellaneous=active_miscellaneous,
         error=None,
     )
 
@@ -349,7 +382,7 @@ def add_account():
     color = all_colors[count % len(all_colors)]
 
     account_type = request.form.get("account_type", "asset").strip()
-    if account_type not in ("asset", "liability"):
+    if account_type not in ("asset", "liability", "cash_flow", "expense", "miscellaneous"):
         account_type = "asset"
 
     conn.execute(

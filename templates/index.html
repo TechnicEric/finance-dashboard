@@ -23,16 +23,23 @@
   </div>
 
   <div class="stat">
-    <div class="label">Salary</div>
-    <div class="value accent2" id="stat-salary">
-      {% if latest.salary %}${{ "{:,.0f}".format(latest.salary) }}/yr{% else %}—{% endif %}
+    <div class="label">Total Income</div>
+    <div class="value accent2" id="stat-income">
+      {% if total_income %}${{ "{:,.0f}".format(total_income) }}/mo{% else %}—{% endif %}
     </div>
   </div>
 
   <div class="stat">
-    <div class="label">Rent</div>
-    <div class="value" id="stat-rent">
-      {% if latest.rent %}${{ "{:,.0f}".format(latest.rent) }}/mo{% else %}—{% endif %}
+    <div class="label">Total Expenses</div>
+    <div class="value" id="stat-expenses">
+      {% if total_expenses %}${{ "{:,.0f}".format(total_expenses) }}/mo{% else %}—{% endif %}
+    </div>
+  </div>
+
+  <div class="stat">
+    <div class="label">Net Cash Flow</div>
+    <div class="value {% if net_cash_flow is not none %}{% if net_cash_flow >= 0 %}positive{% else %}negative{% endif %}{% endif %}" id="stat-net-cash-flow">
+      {% if net_cash_flow is not none %}{{ "+" if net_cash_flow >= 0 else "" }}${{ "{:,.0f}".format(net_cash_flow) }}/mo{% else %}—{% endif %}
     </div>
   </div>
 </div>
@@ -98,6 +105,8 @@ const ALL_ACCOUNTS    = {{ all_accounts | tojson }};
 const ACTIVE_ACCOUNTS = {{ active_accounts | tojson }};
 const ALL_ASSETS      = {{ all_assets | tojson }};
 const ALL_LIABILITIES = {{ all_liabilities | tojson }};
+const ALL_CASH_FLOWS  = {{ all_cash_flows | tojson }};
+const ALL_EXPENSES    = {{ all_expenses | tojson }};
 
 // Build lookup maps from the DB-driven account lists
 const LABELS = {};
@@ -223,8 +232,19 @@ function updateForMonth(idx) {
   changeEl.textContent = change != null ? (change >= 0 ? '+' : '') + fmt(change) + pctStr : '—';
   changeEl.className = 'value' + (change == null ? '' : change >= 0 ? ' positive' : ' negative');
 
-  document.getElementById('stat-salary').textContent = snap.salary ? fmt(snap.salary) + '/yr' : '—';
-  document.getElementById('stat-rent').textContent   = snap.rent   ? fmt(snap.rent)   + '/mo' : '—';
+  const totalIncome   = ALL_CASH_FLOWS.reduce((s, a) => s + (snap[a.key] || 0), 0);
+  const totalExpenses = ALL_EXPENSES.reduce((s, a)   => s + (snap[a.key] || 0), 0);
+  const netCashFlow   = (totalIncome || totalExpenses) ? totalIncome - totalExpenses : null;
+  document.getElementById('stat-income').textContent   = totalIncome   ? fmt(totalIncome)   + '/mo' : '—';
+  document.getElementById('stat-expenses').textContent = totalExpenses ? fmt(totalExpenses) + '/mo' : '—';
+  const ncfEl = document.getElementById('stat-net-cash-flow');
+  if (netCashFlow != null) {
+    ncfEl.textContent = (netCashFlow >= 0 ? '+' : '') + fmt(netCashFlow) + '/mo';
+    ncfEl.className = 'value ' + (netCashFlow >= 0 ? 'positive' : 'negative');
+  } else {
+    ncfEl.textContent = '—';
+    ncfEl.className = 'value';
+  }
 
   // Headings + edit button
   document.getElementById('breakdown-heading').textContent = 'Account Breakdown — ' + dateLabel;
