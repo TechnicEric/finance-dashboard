@@ -65,6 +65,7 @@
 
 <div class="card">
   <h2>Account Balances Over Time</h2>
+  <div id="trends-type-filters" style="display:flex;flex-wrap:wrap;gap:6px;margin-bottom:10px"></div>
   <div id="trends-toggles" style="display:flex;flex-wrap:wrap;gap:8px;margin-bottom:16px"></div>
   <div class="chart-container" id="trends-chart"></div>
 </div>
@@ -361,28 +362,83 @@ Plotly.newPlot('trends-chart', trendsTraces, {
   font: { family: '-apple-system, sans-serif' },
 }, { responsive: true, displayModeBar: false });
 
-// Render toggle buttons
-const togglesEl = document.getElementById('trends-toggles');
-ALL_ACCOUNTS.forEach((a, idx) => {
-  const btn = document.createElement('button');
-  btn.textContent = a.label;
-  btn.dataset.active = 'true';
-  const isLiability = a.account_type === 'liability';
-  Object.assign(btn.style, {
-    background: isLiability ? 'transparent' : a.color,
-    color: isLiability ? a.color : '#fff',
-    border: '2px solid ' + a.color,
-    borderRadius: '6px', padding: '4px 12px', fontSize: '0.78rem', fontWeight: '600',
-    cursor: 'pointer', transition: 'opacity 0.15s',
+// Account type grouping for trends chart
+let activeTypeFilter = 'all';
+const btnStates = {};
+ALL_ACCOUNTS.forEach(a => { btnStates[a.key] = true; });
+
+const TYPE_ORDER = ['asset', 'liability', 'cash_flow', 'expense', 'miscellaneous'];
+const TYPE_LABELS = { asset: 'Assets', liability: 'Liabilities', cash_flow: 'Cash Flow', expense: 'Expenses', miscellaneous: 'Misc' };
+
+function applyVisibility() {
+  const vis = ALL_ACCOUNTS.map(a =>
+    ((activeTypeFilter === 'all' || a.account_type === activeTypeFilter) && btnStates[a.key])
+      ? true : 'legendonly'
+  );
+  Plotly.restyle('trends-chart', { visible: vis });
+}
+
+function renderToggleButtons() {
+  const togglesEl = document.getElementById('trends-toggles');
+  togglesEl.innerHTML = '';
+  const accounts = activeTypeFilter === 'all'
+    ? ALL_ACCOUNTS
+    : ALL_ACCOUNTS.filter(a => a.account_type === activeTypeFilter);
+  accounts.forEach(a => {
+    const idx = ALL_ACCOUNTS.indexOf(a);
+    const btn = document.createElement('button');
+    btn.textContent = a.label;
+    const isLiability = a.account_type === 'liability';
+    Object.assign(btn.style, {
+      background: isLiability ? 'transparent' : a.color,
+      color: isLiability ? a.color : '#fff',
+      border: '2px solid ' + a.color,
+      borderRadius: '6px', padding: '4px 12px', fontSize: '0.78rem', fontWeight: '600',
+      cursor: 'pointer', transition: 'opacity 0.15s',
+      opacity: btnStates[a.key] ? '1' : '0.35',
+    });
+    btn.addEventListener('click', () => {
+      btnStates[a.key] = !btnStates[a.key];
+      btn.style.opacity = btnStates[a.key] ? '1' : '0.35';
+      Plotly.restyle('trends-chart', { visible: [btnStates[a.key] ? true : 'legendonly'] }, [idx]);
+    });
+    togglesEl.appendChild(btn);
   });
-  btn.addEventListener('click', () => {
-    const active = btn.dataset.active === 'true';
-    Plotly.restyle('trends-chart', { visible: [active ? 'legendonly' : true] }, [idx]);
-    btn.dataset.active = active ? 'false' : 'true';
-    btn.style.opacity = active ? '0.35' : '1';
+}
+
+function renderTypeFilterButtons() {
+  const filtersEl = document.getElementById('trends-type-filters');
+  filtersEl.innerHTML = '';
+  const presentTypes = ['all', ...TYPE_ORDER.filter(t => ALL_ACCOUNTS.some(a => a.account_type === t))];
+  const typeBtns = {};
+  presentTypes.forEach(type => {
+    const btn = document.createElement('button');
+    btn.textContent = type === 'all' ? 'All' : TYPE_LABELS[type];
+    const isActive = () => activeTypeFilter === type;
+    const updateStyle = () => {
+      Object.assign(btn.style, {
+        background: isActive() ? 'var(--accent, #6366f1)' : 'var(--surface, #1e2130)',
+        color: isActive() ? '#fff' : 'var(--muted, #94a3b8)',
+        border: '1px solid ' + (isActive() ? 'var(--accent, #6366f1)' : 'var(--border, #2a2d3a)'),
+        borderRadius: '20px', padding: '3px 12px', fontSize: '0.75rem', fontWeight: '600',
+        cursor: 'pointer', transition: 'all 0.15s', letterSpacing: '0.04em',
+      });
+    };
+    updateStyle();
+    btn.addEventListener('click', () => {
+      activeTypeFilter = type;
+      Object.values(typeBtns).forEach(b => b._updateStyle());
+      renderToggleButtons();
+      applyVisibility();
+    });
+    btn._updateStyle = updateStyle;
+    typeBtns[type] = btn;
+    filtersEl.appendChild(btn);
   });
-  togglesEl.appendChild(btn);
-});
+}
+
+renderTypeFilterButtons();
+renderToggleButtons();
 
 // ── Click handler ─────────────────────────────────────────────────────────────
 document.getElementById('nw-chart').on('plotly_click', function(data) {
