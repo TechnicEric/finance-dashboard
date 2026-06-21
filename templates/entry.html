@@ -205,6 +205,13 @@ const expenseFields   = {{ active_expenses | map(attribute='key') | list | tojso
 const netWorthDisplay = document.getElementById('net-worth-display');
 const netWorthHidden  = document.getElementById('net-worth-hidden');
 
+function evaluateFormula(raw) {
+  const s = raw.replace(/[$,\s]/g, '');
+  if (!/^[+\-]?\d+(\.\d+)?([+\-]\d+(\.\d+)?)*$/.test(s)) return null;
+  const tokens = s.match(/[+\-]?\d+(\.\d+)?/g);
+  return tokens ? tokens.reduce((sum, t) => sum + parseFloat(t), 0) : null;
+}
+
 function parseVal(name) {
   const el = document.querySelector(`input[name="${name}"]`);
   return parseFloat((el?.value || '').replace(/[$,]/g, '')) || 0;
@@ -227,6 +234,16 @@ function recalc() {
 
 [...assetFields, ...liabilityFields].forEach(name => {
   document.querySelector(`input[name="${name}"]`)?.addEventListener('input', recalc);
+});
+
+document.querySelectorAll('input[data-account-key]').forEach(el => {
+  el.addEventListener('blur', () => {
+    const result = evaluateFormula(el.value);
+    if (result !== null) {
+      el.value = result.toLocaleString('en-US', {maximumFractionDigits: 2}).replace(/\.00$/, '');
+      recalc();
+    }
+  });
 });
 
 recalc();

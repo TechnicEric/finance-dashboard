@@ -244,8 +244,21 @@ def entry():
                 month_options=month_options,
             )
 
+        def evaluate_formula(s):
+            s = s.strip().replace("$", "").replace(",", "").replace(" ", "")
+            if not re.match(r'^[+\-]?\d+(\.\d+)?([+\-]\d+(\.\d+)?)*$', s):
+                return None
+            tokens = re.findall(r'[+\-]?\d+(?:\.\d+)?', s)
+            return sum(float(t) for t in tokens) if tokens else None
+
         def parse_field(name):
-            val = form.get(name, "").strip().replace("$", "").replace(",", "")
+            val = form.get(name, "").strip()
+            if not val:
+                return None
+            result = evaluate_formula(val)
+            if result is not None:
+                return result
+            val = val.replace("$", "").replace(",", "")
             return float(val) if val else None
 
         conn = get_db()
