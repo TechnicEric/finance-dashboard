@@ -52,7 +52,15 @@
 
 <div class="card">
   <h2 id="breakdown-heading">Account Breakdown — {{ latest.date[:7] if latest.date else "—" }}</h2>
-  <div class="chart-container" id="breakdown-chart"></div>
+  <div style="display:grid;grid-template-columns:1fr 1fr;gap:24px;align-items:start">
+    <div>
+      <div class="chart-container" id="breakdown-chart"></div>
+    </div>
+    <div>
+      <div style="font-size:0.8rem;color:#94a3b8;text-transform:uppercase;letter-spacing:0.08em;margin-bottom:8px">% of Net Worth Over Time</div>
+      <div class="chart-container" id="allocation-trend-chart"></div>
+    </div>
+  </div>
 </div>
 
 <div class="card">
@@ -209,6 +217,34 @@ Plotly.newPlot('breakdown-chart', [{
   plot_bgcolor: 'transparent',
   margin: { t: 16, l: 16, r: 16, b: 16 },
   showlegend: false,
+  font: { family: '-apple-system, sans-serif' },
+  height: 320,
+}, { responsive: true, displayModeBar: false });
+
+// ── Allocation trend (% of net worth per asset over time) ────────────────────
+const allocationDates = allData.map(s => s.date.substring(0, 7));
+const allocationTraces = ALL_ASSETS.map(a => ({
+  x: allocationDates,
+  y: allData.map(s => {
+    const val = s[a.key];
+    if (!s.net_worth || s.net_worth <= 0 || val == null || val <= 0) return null;
+    return (val / s.net_worth) * 100;
+  }),
+  name: a.label,
+  type: 'scatter',
+  mode: 'lines',
+  line: { color: a.color, width: 2 },
+  connectgaps: false,
+  hovertemplate: '<b>%{x}</b><br>' + a.label + ': %{y:.1f}%<extra></extra>',
+}));
+
+Plotly.newPlot('allocation-trend-chart', allocationTraces, {
+  paper_bgcolor: 'transparent',
+  plot_bgcolor: 'transparent',
+  margin: { t: 8, l: 52, r: 16, b: 48 },
+  xaxis: { gridcolor: '#2a2d3a', tickfont: { color: '#94a3b8', size: 11 }, linecolor: '#2a2d3a' },
+  yaxis: { gridcolor: '#2a2d3a', tickfont: { color: '#94a3b8', size: 11 }, ticksuffix: '%', tickformat: '.0f', rangemode: 'tozero' },
+  legend: { font: { color: '#94a3b8', size: 11 }, bgcolor: 'transparent' },
   font: { family: '-apple-system, sans-serif' },
   height: 320,
 }, { responsive: true, displayModeBar: false });
