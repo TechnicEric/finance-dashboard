@@ -438,6 +438,20 @@ def rename_account(key):
     return redirect(url_for("accounts"))
 
 
+@app.route("/delete-month", methods=["POST"])
+def delete_month():
+    date_str = request.form.get("date", "").strip()
+    try:
+        datetime.strptime(date_str, "%Y-%m-%d")
+    except ValueError:
+        return redirect(url_for("index"))
+    conn = get_db()
+    conn.execute("DELETE FROM monthly_snapshots WHERE date = ?", (date_str,))
+    conn.commit()
+    conn.close()
+    return redirect(url_for("index"))
+
+
 @app.route("/export")
 def export():
     rows = all_snapshots()

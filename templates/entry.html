@@ -150,7 +150,39 @@
       <a href="/" style="color:var(--muted);font-size:0.9rem;text-decoration:none">Cancel</a>
       {% endif %}
     </div>
+
+    <div id="delete-section" style="border-top:1px solid #2a2d3a;margin-top:28px;padding-top:20px;{% if not editing %}display:none{% endif %}">
+      <button type="button" id="delete-btn"
+              style="background:transparent;border:1px solid #ef4444;color:#ef4444;border-radius:8px;padding:10px 22px;font-size:0.9rem;font-weight:600;cursor:pointer;transition:background 0.15s,color 0.15s"
+              onmouseover="this.style.background='rgba(239,68,68,0.12)'"
+              onmouseout="this.style.background='transparent'">
+        Delete This Month
+      </button>
+    </div>
   </form>
+
+  <form id="delete-form" method="POST" action="/delete-month" style="display:none">
+    <input type="hidden" name="date" id="delete-date-input" value="{{ editing.date if editing else '' }}">
+  </form>
+</div>
+
+<div id="delete-modal" style="display:none;position:fixed;inset:0;background:rgba(0,0,0,0.65);z-index:50;align-items:center;justify-content:center">
+  <div style="background:#1a1d27;border:1px solid #2a2d3a;border-radius:12px;padding:28px;max-width:440px;width:90%">
+    <h3 style="margin:0 0 8px;font-size:1.1rem;color:#ef4444">Delete <span id="delete-modal-month">{{ editing.date[:7] if editing else '' }}</span>?</h3>
+    <p style="color:var(--muted);font-size:0.875rem;margin:0 0 16px;line-height:1.6">
+      This will permanently delete all data for <strong id="delete-modal-month2" style="color:var(--text)">{{ editing.date[:7] if editing else '' }}</strong>.
+      This action <strong style="color:#ef4444">cannot be undone</strong>.
+    </p>
+    <p style="color:#fde68a;font-size:0.85rem;background:rgba(234,179,8,0.1);border:1px solid #ca8a04;border-radius:8px;padding:10px 14px;margin:0 0 24px;line-height:1.6">
+      &#9888; Consider exporting your data first using the <strong>Export CSV</strong> link in the top navigation.
+    </p>
+    <div style="display:flex;gap:12px">
+      <button id="delete-cancel" type="button">Cancel</button>
+      <button id="delete-confirm" type="button" style="background:#ef4444;color:white;border:none;border-radius:8px;padding:12px 28px;font-size:0.95rem;font-weight:600;cursor:pointer">
+        Yes, Delete
+      </button>
+    </div>
+  </div>
 </div>
 
 <div id="confirm-modal" style="display:none;position:fixed;inset:0;background:rgba(0,0,0,0.65);z-index:50;align-items:center;justify-content:center">
@@ -245,20 +277,38 @@ document.querySelector('form').addEventListener('keydown', function (e) {
   });
 })();
 
-{% if not editing %}
 (function () {
+  const deleteBtn     = document.getElementById('delete-btn');
+  const deleteSection = document.getElementById('delete-section');
+  const deleteModal   = document.getElementById('delete-modal');
+  const deleteCancel  = document.getElementById('delete-cancel');
+  const deleteConfirm = document.getElementById('delete-confirm');
+  const deleteDateInput = document.getElementById('delete-date-input');
+  const deleteModalMonth  = document.getElementById('delete-modal-month');
+  const deleteModalMonth2 = document.getElementById('delete-modal-month2');
+
+  deleteBtn.addEventListener('click', () => { deleteModal.style.display = 'flex'; });
+  deleteCancel.addEventListener('click', () => { deleteModal.style.display = 'none'; });
+  deleteModal.addEventListener('click', (e) => { if (e.target === deleteModal) deleteModal.style.display = 'none'; });
+  deleteConfirm.addEventListener('click', () => { document.getElementById('delete-form').submit(); });
+
+  {% if not editing %}
   const dateInput = document.getElementById('date-input');
   const warning   = document.getElementById('existing-month-warning');
   if (!dateInput) return;
 
   async function checkMonth() {
     const val = dateInput.value.trim();
-    if (!/^\d{4}-\d{2}$/.test(val)) { warning.style.display = 'none'; return; }
+    if (!/^\d{4}-\d{2}$/.test(val)) { warning.style.display = 'none'; deleteSection.style.display = 'none'; return; }
     try {
       const res  = await fetch('/api/month-data?date=' + encodeURIComponent(val));
       const json = await res.json();
       if (json.exists) {
         warning.style.display = 'block';
+        deleteSection.style.display = 'block';
+        deleteDateInput.value = json.data.date;
+        deleteModalMonth.textContent  = val;
+        deleteModalMonth2.textContent = val;
         const d = json.data;
         const label = document.querySelector('input[name="career_label"]');
         if (label) label.value = d.career_label ?? '';
@@ -272,15 +322,21 @@ document.querySelector('form').addEventListener('keydown', function (e) {
         recalc();
       } else {
         warning.style.display = 'none';
+        deleteSection.style.display = 'none';
+        const label = document.querySelector('input[name="career_label"]');
+        if (label) label.value = '';
+        document.querySelectorAll('[data-account-key]').forEach(el => { el.value = ''; });
+        recalc();
       }
     } catch (e) {
       warning.style.display = 'none';
+      deleteSection.style.display = 'none';
     }
   }
 
   dateInput.addEventListener('change', checkMonth);
   checkMonth();
+  {% endif %}
 })();
-{% endif %}
 </script>
 {% endblock %}
