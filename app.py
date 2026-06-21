@@ -186,9 +186,23 @@ def entry():
     active_expenses      = [a for a in active_accounts if a["account_type"] == "expense"]
     active_miscellaneous = [a for a in active_accounts if a["account_type"] == "miscellaneous"]
 
+    month_options = {}
+    _end_dt = datetime.now().replace(day=1) + relativedelta(months=2)
+    _cur = _end_dt
+    while _cur >= datetime(2000, 1, 1):
+        year = _cur.strftime("%Y")
+        if year not in month_options:
+            month_options[year] = []
+        month_options[year].append({
+            "value": _cur.strftime("%Y-%m"),
+            "label": _cur.strftime("%B %Y"),
+        })
+        _cur -= relativedelta(months=1)
+
     if request.method == "POST":
         form = request.form
         raw_date = form.get("date", "").strip()
+        max_date_dt = datetime.now().replace(day=1) + relativedelta(months=2)
         try:
             dt = datetime.strptime(raw_date, "%Y-%m")
             date_str = dt.strftime("%Y-%m-01")
@@ -204,7 +218,22 @@ def entry():
                 active_miscellaneous=active_miscellaneous,
                 editing=None,
                 prefill_date=raw_date,
-                month_options={},
+                month_options=month_options,
+            )
+
+        if dt < datetime(2000, 1, 1) or dt > max_date_dt:
+            return render_template(
+                "entry.html",
+                error=f"Date must be between 2000-01 and {max_date_dt.strftime('%Y-%m')}.",
+                active_accounts=active_accounts,
+                active_assets=active_assets,
+                active_liabilities=active_liabilities,
+                active_cash_flows=active_cash_flows,
+                active_expenses=active_expenses,
+                active_miscellaneous=active_miscellaneous,
+                editing=None,
+                prefill_date=raw_date,
+                month_options=month_options,
             )
 
         def parse_field(name):
@@ -278,30 +307,6 @@ def entry():
                 prefill_date = next_month.strftime("%Y-%m")
             except Exception:
                 pass
-
-    # Build month dropdown options for add mode (descending: newest first)
-    month_options = {}
-    if not editing:
-        conn = get_db()
-        first_row = conn.execute(
-            "SELECT date FROM monthly_snapshots ORDER BY date ASC LIMIT 1"
-        ).fetchone()
-        conn.close()
-        first_dt = (
-            datetime.strptime(first_row["date"], "%Y-%m-%d").replace(day=1)
-            if first_row else datetime.now().replace(day=1)
-        )
-        end_dt = datetime.now().replace(day=1) + relativedelta(months=2)
-        cur = end_dt
-        while cur >= first_dt:
-            year = cur.strftime("%Y")
-            if year not in month_options:
-                month_options[year] = []
-            month_options[year].append({
-                "value": cur.strftime("%Y-%m"),
-                "label": cur.strftime("%B %Y"),
-            })
-            cur -= relativedelta(months=1)
 
     return render_template(
         "entry.html",
