@@ -8,6 +8,8 @@ from pathlib import Path
 
 from dateutil.relativedelta import relativedelta  # type: ignore
 
+from calendar import monthrange
+
 from flask import Flask, Response, jsonify, redirect, render_template, request, url_for
 
 app = Flask(__name__)
@@ -36,6 +38,12 @@ _SEED_COLORS = {
     "car": "#f97316",
 }
 _EXTRA_COLORS = ["#a855f7", "#ef4444", "#84cc16", "#06b6d4", "#fb923c", "#34d399"]
+
+
+def month_end_date(dt):
+    """Return YYYY-MM-DD string for the last day of dt's month."""
+    last = monthrange(dt.year, dt.month)[1]
+    return f"{dt.year:04d}-{dt.month:02d}-{last:02d}"
 
 
 def get_db():
@@ -205,7 +213,7 @@ def entry():
         max_date_dt = datetime.now().replace(day=1) + relativedelta(months=2)
         try:
             dt = datetime.strptime(raw_date, "%Y-%m")
-            date_str = dt.strftime("%Y-%m-01")
+            date_str = month_end_date(dt)
         except ValueError:
             return render_template(
                 "entry.html",
@@ -288,9 +296,10 @@ def entry():
     editing = None
     if month_param:
         conn = get_db()
+        _dt = datetime.strptime(month_param, "%Y-%m")
         row = conn.execute(
             "SELECT * FROM monthly_snapshots WHERE date = ?",
-            (month_param + "-01",),
+            (month_end_date(_dt),),
         ).fetchone()
         conn.close()
         if row:
@@ -330,7 +339,7 @@ def api_month_data():
         dt = datetime.strptime(month, "%Y-%m")
     except ValueError:
         return jsonify({"exists": False})
-    date_str = dt.strftime("%Y-%m-01")
+    date_str = month_end_date(dt)
     with get_db() as conn:
         row = conn.execute(
             "SELECT * FROM monthly_snapshots WHERE date = ?", (date_str,)
