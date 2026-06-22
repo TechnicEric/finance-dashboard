@@ -363,17 +363,17 @@ Plotly.newPlot('trends-chart', trendsTraces, {
 }, { responsive: true, displayModeBar: false });
 
 // Account type grouping for trends chart
-let activeTypeFilter = 'all';
 const btnStates = {};
 ALL_ACCOUNTS.forEach(a => { btnStates[a.key] = true; });
 
 const TYPE_ORDER = ['asset', 'liability', 'cash_flow', 'expense', 'miscellaneous'];
 const TYPE_LABELS = { asset: 'Assets', liability: 'Liabilities', cash_flow: 'Cash Flow', expense: 'Expenses', miscellaneous: 'Misc' };
+const PRESENT_TYPES = TYPE_ORDER.filter(t => ALL_ACCOUNTS.some(a => a.account_type === t));
+const activeTypes = new Set(PRESENT_TYPES); // all selected by default
 
 function applyVisibility() {
   const vis = ALL_ACCOUNTS.map(a =>
-    ((activeTypeFilter === 'all' || a.account_type === activeTypeFilter) && btnStates[a.key])
-      ? true : 'legendonly'
+    (activeTypes.has(a.account_type) && btnStates[a.key]) ? true : 'legendonly'
   );
   Plotly.restyle('trends-chart', { visible: vis });
 }
@@ -381,10 +381,7 @@ function applyVisibility() {
 function renderToggleButtons() {
   const togglesEl = document.getElementById('trends-toggles');
   togglesEl.innerHTML = '';
-  const accounts = activeTypeFilter === 'all'
-    ? ALL_ACCOUNTS
-    : ALL_ACCOUNTS.filter(a => a.account_type === activeTypeFilter);
-  accounts.forEach(a => {
+  ALL_ACCOUNTS.filter(a => activeTypes.has(a.account_type)).forEach(a => {
     const idx = ALL_ACCOUNTS.indexOf(a);
     const btn = document.createElement('button');
     btn.textContent = a.label;
@@ -409,29 +406,48 @@ function renderToggleButtons() {
 function renderTypeFilterButtons() {
   const filtersEl = document.getElementById('trends-type-filters');
   filtersEl.innerHTML = '';
-  const presentTypes = ['all', ...TYPE_ORDER.filter(t => ALL_ACCOUNTS.some(a => a.account_type === t))];
   const typeBtns = {};
-  presentTypes.forEach(type => {
+
+  const pillStyle = (on) => ({
+    background: on ? 'var(--accent, #6366f1)' : 'var(--surface, #1e2130)',
+    color: on ? '#fff' : 'var(--muted, #94a3b8)',
+    border: '1px solid ' + (on ? 'var(--accent, #6366f1)' : 'var(--border, #2a2d3a)'),
+    borderRadius: '20px', padding: '3px 12px', fontSize: '0.75rem', fontWeight: '600',
+    cursor: 'pointer', transition: 'all 0.15s', letterSpacing: '0.04em',
+  });
+
+  // "All" button — resets to all types selected
+  const allBtn = document.createElement('button');
+  allBtn.textContent = 'All';
+  const updateAllStyle = () => Object.assign(allBtn.style, pillStyle(PRESENT_TYPES.every(t => activeTypes.has(t))));
+  updateAllStyle();
+  allBtn.addEventListener('click', () => {
+    PRESENT_TYPES.forEach(t => activeTypes.add(t));
+    Object.values(typeBtns).forEach(b => b._update());
+    renderToggleButtons();
+    applyVisibility();
+  });
+  allBtn._update = updateAllStyle;
+  typeBtns['all'] = allBtn;
+  filtersEl.appendChild(allBtn);
+
+  // Individual type buttons — each toggles its type on/off
+  PRESENT_TYPES.forEach(type => {
     const btn = document.createElement('button');
-    btn.textContent = type === 'all' ? 'All' : TYPE_LABELS[type];
-    const isActive = () => activeTypeFilter === type;
-    const updateStyle = () => {
-      Object.assign(btn.style, {
-        background: isActive() ? 'var(--accent, #6366f1)' : 'var(--surface, #1e2130)',
-        color: isActive() ? '#fff' : 'var(--muted, #94a3b8)',
-        border: '1px solid ' + (isActive() ? 'var(--accent, #6366f1)' : 'var(--border, #2a2d3a)'),
-        borderRadius: '20px', padding: '3px 12px', fontSize: '0.75rem', fontWeight: '600',
-        cursor: 'pointer', transition: 'all 0.15s', letterSpacing: '0.04em',
-      });
-    };
+    btn.textContent = TYPE_LABELS[type];
+    const updateStyle = () => Object.assign(btn.style, pillStyle(activeTypes.has(type)));
     updateStyle();
     btn.addEventListener('click', () => {
-      activeTypeFilter = type;
-      Object.values(typeBtns).forEach(b => b._updateStyle());
+      if (activeTypes.has(type)) {
+        if (activeTypes.size > 1) activeTypes.delete(type); // keep at least one
+      } else {
+        activeTypes.add(type);
+      }
+      Object.values(typeBtns).forEach(b => b._update());
       renderToggleButtons();
       applyVisibility();
     });
-    btn._updateStyle = updateStyle;
+    btn._update = updateStyle;
     typeBtns[type] = btn;
     filtersEl.appendChild(btn);
   });
