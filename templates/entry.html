@@ -409,6 +409,40 @@ document.querySelector('form').addEventListener('keydown', function (e) {
 
 // --- Statement Import ---
 const IMPORT_LS_PREFIX = 'stmt_mapping_';
+let importSnapshot    = {};  // field values captured when a PDF is loaded
+let importTouchedKeys = new Set();  // accounts that have ever been assigned by the importer
+
+function saveImportSnapshot() {
+  importSnapshot    = {};
+  importTouchedKeys = new Set();
+  allActiveAccounts.forEach(a => {
+    const input = document.querySelector(`input[name="${a.key}"]`);
+    if (input) importSnapshot[a.key] = parseFloat(input.value.replace(/[$,]/g, '')) || 0;
+  });
+}
+
+function applyCurrentMappings() {
+  const sums = {};
+  document.querySelectorAll('#import-tbody tr').forEach(tr => {
+    const sel   = tr.querySelector('select');
+    const tdAmt = tr.querySelector('td:nth-child(2)');
+    if (!sel || !tdAmt) return;
+    const key = sel.value;
+    if (key === '__skip__') return;
+    sums[key] = (sums[key] || 0) + (parseFloat(tdAmt.dataset.amount) || 0);
+    importTouchedKeys.add(key);
+  });
+
+  importTouchedKeys.forEach(key => {
+    const input = document.querySelector(`input[name="${key}"]`);
+    if (!input) return;
+    const total   = (importSnapshot[key] || 0) + (sums[key] || 0);
+    const rounded = Math.round(total * 100) / 100;
+    input.value   = rounded % 1 === 0 ? String(rounded) : rounded.toFixed(2);
+  });
+
+  recalc();
+}
 
 function normalizeDesc(desc) {
   return desc.toLowerCase().replace(/\s+/g, ' ').trim().slice(0, 40);
@@ -447,6 +481,7 @@ function buildAssignSelect(lineId, desc, skipHint) {
 
   sel.addEventListener('change', () => {
     localStorage.setItem(IMPORT_LS_PREFIX + normalizeDesc(desc), sel.value);
+    applyCurrentMappings();
   });
   return sel;
 }
@@ -509,7 +544,9 @@ document.getElementById('statement-file').addEventListener('change', async (e) =
       errDiv.textContent   = json.error;
       errDiv.style.display = 'block';
     } else {
+      saveImportSnapshot();
       renderImportLines(json.lines);
+      applyCurrentMappings();
       table.style.display = '';
     }
   } catch (err) {
@@ -520,25 +557,6 @@ document.getElementById('statement-file').addEventListener('change', async (e) =
 });
 
 document.getElementById('apply-btn').addEventListener('click', () => {
-  const sums = {};
-  document.querySelectorAll('#import-tbody tr').forEach(tr => {
-    const sel   = tr.querySelector('select');
-    const tdAmt = tr.querySelector('td:nth-child(2)');
-    if (!sel || !tdAmt) return;
-    const key = sel.value;
-    if (key === '__skip__') return;
-    const amount = parseFloat(tdAmt.dataset.amount) || 0;
-    sums[key] = (sums[key] || 0) + amount;
-  });
-
-  Object.entries(sums).forEach(([key, total]) => {
-    const input = document.querySelector(`input[name="${key}"]`);
-    if (!input) return;
-    const rounded = Math.round(total * 100) / 100;
-    input.value = rounded % 1 === 0 ? String(rounded) : rounded.toFixed(2);
-  });
-
-  recalc();
   document.getElementById('import-panel').style.display = 'none';
 });
 
