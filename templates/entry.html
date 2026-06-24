@@ -2,6 +2,56 @@
 {% block content %}
 
 <div class="card">
+  <div style="margin-bottom:20px">
+    <button type="button" id="import-btn"
+            style="background:var(--surface);border:1px solid var(--border);color:var(--text);
+                   border-radius:8px;padding:10px 20px;font-size:0.875rem;font-weight:600;cursor:pointer">
+      Import Statement
+    </button>
+    <input type="file" id="statement-file" accept=".pdf" style="display:none">
+  </div>
+
+  <div id="import-panel" style="display:none;border:1px solid var(--border);border-radius:var(--radius);
+       background:var(--bg);margin-bottom:24px;overflow:hidden">
+    <div style="display:flex;align-items:center;justify-content:space-between;
+         padding:14px 16px;border-bottom:1px solid var(--border)">
+      <span style="font-size:0.75rem;font-weight:600;text-transform:uppercase;
+           letter-spacing:0.08em;color:var(--muted)">
+        Extracted Lines &mdash; <span id="import-count">0</span>
+      </span>
+      <div style="display:flex;gap:8px;align-items:center">
+        <button type="button" id="apply-btn"
+                style="background:var(--accent);color:white;border:none;border-radius:6px;
+                       padding:8px 18px;font-size:0.85rem;font-weight:600;cursor:pointer">
+          Apply to Form
+        </button>
+        <button type="button" id="import-close"
+                style="background:transparent;border:none;color:var(--muted);cursor:pointer;
+                       font-size:1.2rem;padding:4px 8px;line-height:1">&times;</button>
+      </div>
+    </div>
+    <div id="import-loading" style="display:none;padding:32px;text-align:center;color:var(--muted);font-size:0.875rem">
+      Parsing PDF&hellip;
+    </div>
+    <div id="import-error" style="display:none;padding:14px 16px;color:#f87171;font-size:0.875rem;
+         background:rgba(239,68,68,0.08);border-bottom:1px solid var(--border)"></div>
+    <div style="max-height:360px;overflow-y:auto">
+      <table id="import-table" style="display:none;width:100%;border-collapse:collapse;font-size:0.875rem">
+        <thead style="position:sticky;top:0;background:var(--surface)">
+          <tr>
+            <th style="padding:10px 16px;text-align:left;font-size:0.72rem;font-weight:600;
+                 text-transform:uppercase;letter-spacing:0.07em;color:var(--muted)">Description</th>
+            <th style="padding:10px 16px;text-align:right;font-size:0.72rem;font-weight:600;
+                 text-transform:uppercase;letter-spacing:0.07em;color:var(--muted);white-space:nowrap">Amount</th>
+            <th style="padding:10px 16px;font-size:0.72rem;font-weight:600;
+                 text-transform:uppercase;letter-spacing:0.07em;color:var(--muted)">Assign To</th>
+          </tr>
+        </thead>
+        <tbody id="import-tbody"></tbody>
+      </table>
+    </div>
+  </div>
+
   {% if editing %}
   <h2>Edit Snapshot — {{ editing.date[:7] }}</h2>
   {% else %}
@@ -202,6 +252,7 @@ const assetFields     = {{ active_assets | map(attribute='key') | list | tojson 
 const liabilityFields = {{ active_liabilities | map(attribute='key') | list | tojson }};
 const cashFlowFields  = {{ active_cash_flows | map(attribute='key') | list | tojson }};
 const expenseFields   = {{ active_expenses | map(attribute='key') | list | tojson }};
+const allActiveAccounts = {{ active_accounts | tojson }};
 const netWorthDisplay = document.getElementById('net-worth-display');
 const netWorthHidden  = document.getElementById('net-worth-hidden');
 
@@ -355,5 +406,144 @@ document.querySelector('form').addEventListener('keydown', function (e) {
   checkMonth();
   {% endif %}
 })();
+
+// --- Statement Import ---
+const IMPORT_LS_PREFIX = 'stmt_mapping_';
+
+function normalizeDesc(desc) {
+  return desc.toLowerCase().replace(/\s+/g, ' ').trim().slice(0, 40);
+}
+
+function buildAssignSelect(lineId, desc, skipHint) {
+  const sel = document.createElement('select');
+  sel.dataset.lineId = lineId;
+  sel.style.cssText = 'width:100%;background:var(--bg);border:1px solid var(--border);' +
+    'border-radius:6px;padding:6px 10px;color:var(--text);font-size:0.85rem;cursor:pointer';
+
+  sel.appendChild(new Option('— Skip —', '__skip__'));
+
+  const typeGroups = [
+    ['asset',         'Assets'],
+    ['cash_flow',     'Cash Flow'],
+    ['expense',       'Expenses'],
+    ['liability',     'Liabilities'],
+    ['miscellaneous', 'Miscellaneous'],
+  ];
+  typeGroups.forEach(([type, label]) => {
+    const accts = allActiveAccounts.filter(a => a.account_type === type);
+    if (!accts.length) return;
+    const grp = document.createElement('optgroup');
+    grp.label = label;
+    accts.forEach(a => grp.appendChild(new Option(a.label, a.key)));
+    sel.appendChild(grp);
+  });
+
+  const savedKey = localStorage.getItem(IMPORT_LS_PREFIX + normalizeDesc(desc));
+  if (savedKey && sel.querySelector(`option[value="${CSS.escape(savedKey)}"]`)) {
+    sel.value = savedKey;
+  } else if (skipHint) {
+    sel.value = '__skip__';
+  }
+
+  sel.addEventListener('change', () => {
+    localStorage.setItem(IMPORT_LS_PREFIX + normalizeDesc(desc), sel.value);
+  });
+  return sel;
+}
+
+function renderImportLines(lines) {
+  const tbody = document.getElementById('import-tbody');
+  tbody.innerHTML = '';
+  document.getElementById('import-count').textContent = lines.length;
+  lines.forEach(line => {
+    const tr = document.createElement('tr');
+    tr.style.borderBottom = '1px solid var(--border)';
+
+    const tdDesc = document.createElement('td');
+    tdDesc.style.cssText = 'padding:10px 16px;color:var(--text)';
+    tdDesc.textContent = line.desc || '(no description)';
+
+    const tdAmt = document.createElement('td');
+    tdAmt.style.cssText = 'padding:10px 16px;text-align:right;font-family:monospace;color:var(--text);white-space:nowrap';
+    tdAmt.textContent = line.raw;
+    tdAmt.dataset.amount = line.amount;
+
+    const tdAssign = document.createElement('td');
+    tdAssign.style.cssText = 'padding:6px 16px 6px 8px;min-width:180px';
+    tdAssign.appendChild(buildAssignSelect(line.id, line.desc, line.skip_hint));
+
+    tr.appendChild(tdDesc);
+    tr.appendChild(tdAmt);
+    tr.appendChild(tdAssign);
+    tbody.appendChild(tr);
+  });
+}
+
+document.getElementById('import-btn').addEventListener('click', () => {
+  document.getElementById('statement-file').click();
+});
+
+document.getElementById('statement-file').addEventListener('change', async (e) => {
+  const file = e.target.files[0];
+  if (!file) return;
+  e.target.value = '';
+
+  const panel   = document.getElementById('import-panel');
+  const loading = document.getElementById('import-loading');
+  const errDiv  = document.getElementById('import-error');
+  const table   = document.getElementById('import-table');
+
+  panel.style.display   = 'block';
+  loading.style.display = 'block';
+  errDiv.style.display  = 'none';
+  table.style.display   = 'none';
+
+  const fd = new FormData();
+  fd.append('statement', file);
+
+  try {
+    const resp = await fetch('/parse-statement', { method: 'POST', body: fd });
+    const json = await resp.json();
+    loading.style.display = 'none';
+    if (json.error) {
+      errDiv.textContent   = json.error;
+      errDiv.style.display = 'block';
+    } else {
+      renderImportLines(json.lines);
+      table.style.display = '';
+    }
+  } catch (err) {
+    loading.style.display = 'none';
+    errDiv.textContent   = 'Upload failed — please try again.';
+    errDiv.style.display = 'block';
+  }
+});
+
+document.getElementById('apply-btn').addEventListener('click', () => {
+  const sums = {};
+  document.querySelectorAll('#import-tbody tr').forEach(tr => {
+    const sel   = tr.querySelector('select');
+    const tdAmt = tr.querySelector('td:nth-child(2)');
+    if (!sel || !tdAmt) return;
+    const key = sel.value;
+    if (key === '__skip__') return;
+    const amount = parseFloat(tdAmt.dataset.amount) || 0;
+    sums[key] = (sums[key] || 0) + amount;
+  });
+
+  Object.entries(sums).forEach(([key, total]) => {
+    const input = document.querySelector(`input[name="${key}"]`);
+    if (!input) return;
+    const rounded = Math.round(total * 100) / 100;
+    input.value = rounded % 1 === 0 ? String(rounded) : rounded.toFixed(2);
+  });
+
+  recalc();
+  document.getElementById('import-panel').style.display = 'none';
+});
+
+document.getElementById('import-close').addEventListener('click', () => {
+  document.getElementById('import-panel').style.display = 'none';
+});
 </script>
 {% endblock %}

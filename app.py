@@ -6,6 +6,8 @@ import sqlite3
 from datetime import datetime
 from pathlib import Path
 
+from pdf_parser import extract_statement_lines
+
 from dateutil.relativedelta import relativedelta  # type: ignore
 
 from calendar import monthrange
@@ -360,6 +362,25 @@ def api_month_data():
     if row is None:
         return jsonify({"exists": False})
     return jsonify({"exists": True, "data": dict(row)})
+
+
+@app.route("/parse-statement", methods=["POST"])
+def parse_statement():
+    f = request.files.get("statement")
+    if not f or not f.filename.lower().endswith(".pdf"):
+        return jsonify({"lines": [], "error": "Please upload a PDF file."})
+    data = f.stream.read(10_485_761)
+    if len(data) > 10_485_760:
+        return jsonify({"lines": [], "error": "File too large (max 10 MB)."})
+    try:
+        lines = extract_statement_lines(data)
+    except ValueError as e:
+        return jsonify({"lines": [], "error": str(e)})
+    except Exception as e:
+        return jsonify({"lines": [], "error": f"Unexpected error: {e}"})
+    if not lines:
+        return jsonify({"lines": [], "error": "No dollar amounts found. This may be a scanned/image-based PDF."})
+    return jsonify({"lines": lines, "error": None})
 
 
 @app.route("/accounts")
