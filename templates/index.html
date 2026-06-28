@@ -367,7 +367,7 @@ const btnStates = {};
 ALL_ACCOUNTS.forEach(a => { btnStates[a.key] = true; });
 
 const TYPE_ORDER = ['asset', 'liability', 'cash_flow', 'expense', 'miscellaneous'];
-const TYPE_LABELS = { asset: 'Assets', liability: 'Liabilities', cash_flow: 'Cash Flow', expense: 'Expenses', miscellaneous: 'Misc' };
+const TYPE_LABELS = { asset: 'Assets', liability: 'Liabilities', cash_flow: 'Income', expense: 'Expenses', miscellaneous: 'Misc' };
 const PRESENT_TYPES = TYPE_ORDER.filter(t => ALL_ACCOUNTS.some(a => a.account_type === t));
 const activeTypes = new Set(PRESENT_TYPES); // all selected by default
 
