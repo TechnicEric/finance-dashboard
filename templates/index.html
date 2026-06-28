@@ -352,7 +352,28 @@ const trendsTraces = ALL_ACCOUNTS.map(a => ({
   hovertemplate: '<b>%{x}</b><br>' + a.label + ': $%{y:,.0f}<extra></extra>',
 }));
 
-Plotly.newPlot('trends-chart', trendsTraces, {
+// Computed net cash flow trace (income minus expenses per month)
+const cashFlowValues = allData.map(s => {
+  const income   = ALL_CASH_FLOWS.reduce((sum, a) => sum + (s[a.key] || 0), 0);
+  const expenses = ALL_EXPENSES.reduce((sum, a)   => sum + (s[a.key] || 0), 0);
+  return (income || expenses) ? income - expenses : null;
+});
+const cashFlowTrace = {
+  x: dates,
+  y: cashFlowValues,
+  name: 'Net Cash Flow',
+  type: 'scatter',
+  mode: 'lines+markers',
+  line: { color: '#34d399', width: 2.5, dash: 'dot' },
+  marker: { color: '#34d399', size: 4 },
+  connectgaps: false,
+  hovertemplate: '<b>%{x}</b><br>Net Cash Flow: $%{y:,.0f}<extra></extra>',
+};
+const CASH_FLOW_TRACE_IDX = trendsTraces.length;
+let showCashFlow = true;
+const allTrendsTraces = [...trendsTraces, cashFlowTrace];
+
+Plotly.newPlot('trends-chart', allTrendsTraces, {
   paper_bgcolor: 'transparent',
   plot_bgcolor: 'transparent',
   margin: { t: 8, l: 70, r: 16, b: 48 },
@@ -375,6 +396,7 @@ function applyVisibility() {
   const vis = ALL_ACCOUNTS.map(a =>
     (activeTypes.has(a.account_type) && btnStates[a.key]) ? true : 'legendonly'
   );
+  vis.push(showCashFlow ? true : 'legendonly');
   Plotly.restyle('trends-chart', { visible: vis });
 }
 
@@ -439,7 +461,7 @@ function renderTypeFilterButtons() {
     updateStyle();
     btn.addEventListener('click', () => {
       if (activeTypes.has(type)) {
-        if (activeTypes.size > 1) activeTypes.delete(type); // keep at least one
+        activeTypes.delete(type);
       } else {
         activeTypes.add(type);
       }
@@ -451,6 +473,29 @@ function renderTypeFilterButtons() {
     typeBtns[type] = btn;
     filtersEl.appendChild(btn);
   });
+
+  // Cash flow computed line toggle (only show if income or expense accounts exist)
+  if (ALL_CASH_FLOWS.length > 0 || ALL_EXPENSES.length > 0) {
+    const sep = document.createElement('span');
+    sep.style.cssText = 'width:1px;background:var(--border,#2a2d3a);margin:0 4px;align-self:stretch;display:inline-block';
+    filtersEl.appendChild(sep);
+
+    const cfBtn = document.createElement('button');
+    cfBtn.textContent = 'Cash Flow';
+    const updateCfStyle = () => Object.assign(cfBtn.style, {
+      ...pillStyle(showCashFlow),
+      background: showCashFlow ? '#34d399' : 'var(--surface, #1e2130)',
+      borderColor: '#34d399',
+      color: showCashFlow ? '#0f172a' : '#34d399',
+    });
+    updateCfStyle();
+    cfBtn.addEventListener('click', () => {
+      showCashFlow = !showCashFlow;
+      updateCfStyle();
+      Plotly.restyle('trends-chart', { visible: [showCashFlow ? true : 'legendonly'] }, [CASH_FLOW_TRACE_IDX]);
+    });
+    filtersEl.appendChild(cfBtn);
+  }
 }
 
 renderTypeFilterButtons();
