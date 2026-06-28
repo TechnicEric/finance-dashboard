@@ -204,7 +204,13 @@
     </div>
 
     <div style="display:flex;gap:12px;align-items:center;margin-top:8px">
-      <button type="submit">{{ "Update Snapshot" if editing else "Save Snapshot" }}</button>
+      <input type="hidden" name="action" id="form-action" value="save">
+      <button type="submit" id="save-btn">{{ "Update Snapshot" if editing else "Save Snapshot" }}</button>
+      <button type="submit" id="apply-save-btn"
+              style="background:var(--surface);border:1px solid var(--border);color:var(--text);
+                     border-radius:8px;padding:12px 24px;font-size:0.95rem;font-weight:600;cursor:pointer">
+        Apply
+      </button>
       {% if editing %}
       <a href="/" style="color:var(--muted);font-size:0.9rem;text-decoration:none">Cancel</a>
       {% endif %}
@@ -818,5 +824,12 @@ function renderSavedImportLines(lines) {
   } catch (_) {}
 })();
 {% endif %}
+
+// Track which submit button was clicked to set the hidden action field
+(function () {
+  const formAction = document.getElementById('form-action');
+  document.getElementById('save-btn')?.addEventListener('click', () => { formAction.value = 'save'; });
+  document.getElementById('apply-save-btn')?.addEventListener('click', () => { formAction.value = 'apply'; });
+})();
 </script>
 {% endblock %}

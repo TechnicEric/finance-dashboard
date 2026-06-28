@@ -315,6 +315,8 @@ def entry():
         )
         conn.commit()
         conn.close()
+        if form.get("action") == "apply":
+            return redirect(url_for("entry") + "?month=" + raw_date)
         return redirect(url_for("index"))
 
     month_param = request.args.get("month", "").strip()
