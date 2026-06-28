@@ -219,6 +219,10 @@ def entry():
         })
         _cur -= relativedelta(months=1)
 
+    with get_db() as _em_conn:
+        _em_rows = _em_conn.execute("SELECT date FROM monthly_snapshots").fetchall()
+    existing_months = {row["date"][:7] for row in _em_rows}
+
     if request.method == "POST":
         form = request.form
         raw_date = form.get("date", "").strip()
@@ -239,6 +243,7 @@ def entry():
                 editing=None,
                 prefill_date=raw_date,
                 month_options=month_options,
+                existing_months=existing_months,
             )
 
         if dt < datetime(2000, 1, 1) or dt > max_date_dt:
@@ -254,6 +259,7 @@ def entry():
                 editing=None,
                 prefill_date=raw_date,
                 month_options=month_options,
+                existing_months=existing_months,
             )
 
         def evaluate_formula(s):
@@ -349,6 +355,7 @@ def entry():
         editing=editing,
         prefill_date=prefill_date,
         month_options=month_options,
+        existing_months=existing_months,
         active_accounts=active_accounts,
         active_assets=active_assets,
         active_liabilities=active_liabilities,

@@ -86,7 +86,7 @@
           {% for year, months in month_options.items() %}
           <optgroup label="{{ year }}">
             {% for m in months %}
-            <option value="{{ m.value }}" {% if m.value == prefill_date %}selected{% endif %}>{{ m.label }}</option>
+            <option value="{{ m.value }}" {% if m.value == prefill_date %}selected{% endif %}>{% if m.value in existing_months %}● {% endif %}{{ m.label }}</option>
             {% endfor %}
           </optgroup>
           {% endfor %}
