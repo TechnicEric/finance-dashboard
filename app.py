@@ -92,6 +92,16 @@ def init_db():
                 (key, label, max_order + 1, color, atype),
             )
     conn.commit()
+    conn.execute("""
+        CREATE TABLE IF NOT EXISTS import_snapshots (
+            id INTEGER PRIMARY KEY AUTOINCREMENT,
+            month_date TEXT NOT NULL,
+            imported_at TEXT NOT NULL,
+            filename TEXT,
+            lines TEXT NOT NULL
+        )
+    """)
+    conn.commit()
     conn.close()
 
 
@@ -381,6 +391,54 @@ def parse_statement():
     if not lines:
         return jsonify({"lines": [], "error": "No dollar amounts found. This may be a scanned/image-based PDF."})
     return jsonify({"lines": lines, "error": None})
+
+
+@app.route("/save-import-snapshot", methods=["POST"])
+def save_import_snapshot():
+    data = request.get_json(silent=True)
+    if not data:
+        return jsonify({"ok": False, "error": "Invalid request"}), 400
+    month = data.get("month", "").strip()
+    try:
+        dt = datetime.strptime(month, "%Y-%m")
+    except ValueError:
+        return jsonify({"ok": False, "error": "Invalid month"}), 400
+    lines = data.get("lines", [])
+    if not isinstance(lines, list):
+        return jsonify({"ok": False, "error": "Invalid lines"}), 400
+    filename = str(data.get("filename", "") or "")[:255]
+    with get_db() as conn:
+        conn.execute(
+            "INSERT INTO import_snapshots (month_date, imported_at, filename, lines) VALUES (?, ?, ?, ?)",
+            (month_end_date(dt), datetime.now().isoformat(), filename, json.dumps(lines)),
+        )
+    return jsonify({"ok": True})
+
+
+@app.route("/api/import-snapshots")
+def api_import_snapshots():
+    month = request.args.get("date", "").strip()
+    try:
+        dt = datetime.strptime(month, "%Y-%m")
+    except ValueError:
+        return jsonify([])
+    date_str = month_end_date(dt)
+    with get_db() as conn:
+        rows = conn.execute(
+            "SELECT id, imported_at, filename, lines FROM import_snapshots WHERE month_date = ? ORDER BY imported_at DESC",
+            (date_str,),
+        ).fetchall()
+    return jsonify([
+        {"id": r["id"], "imported_at": r["imported_at"], "filename": r["filename"], "lines": json.loads(r["lines"])}
+        for r in rows
+    ])
+
+
+@app.route("/api/import-snapshots/<int:snapshot_id>", methods=["DELETE"])
+def delete_import_snapshot(snapshot_id):
+    with get_db() as conn:
+        conn.execute("DELETE FROM import_snapshots WHERE id = ?", (snapshot_id,))
+    return jsonify({"ok": True})
 
 
 @app.route("/accounts")
