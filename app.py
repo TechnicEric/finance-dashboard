@@ -298,7 +298,8 @@ def entry():
         for acct in all_accts:
             key = acct["key"]
             if key in active_keys:
-                data[key] = parse_field(key)
+                val = parse_field(key)
+                data[key] = max(0, val) if val is not None else None
             else:
                 data[key] = existing_data.get(key)
 

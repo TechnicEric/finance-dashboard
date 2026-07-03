@@ -306,7 +306,8 @@ document.querySelectorAll('input[data-account-key]').forEach(el => {
   el.addEventListener('blur', () => {
     const result = evaluateFormula(el.value);
     if (result !== null) {
-      el.value = result.toLocaleString('en-US', {maximumFractionDigits: 2}).replace(/\.00$/, '');
+      const clamped = Math.max(0, result);
+      el.value = clamped.toLocaleString('en-US', {maximumFractionDigits: 2}).replace(/\.00$/, '');
       recalc();
     }
   });
