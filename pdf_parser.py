@@ -82,4 +82,8 @@ def _extract_page(page, page_num: int, results: list):
                 "page": page_num,
                 "source": "text",
                 "skip_hint": bool(SKIP_HINT_RE.search(desc)),
+                "date": None,
+                "direction": None,
+                "category_guess": None,
+                "confidence": None,
             })

@@ -6,7 +6,12 @@ import sqlite3
 from datetime import datetime
 from pathlib import Path
 
+from dotenv import load_dotenv
+
+load_dotenv()
+
 from pdf_parser import extract_statement_lines
+from llm_parser import extract_statement_lines_llm, LLMExtractionError, is_llm_configured
 
 from dateutil.relativedelta import relativedelta  # type: ignore
 
@@ -392,15 +397,28 @@ def parse_statement():
     data = f.stream.read(10_485_761)
     if len(data) > 10_485_760:
         return jsonify({"lines": [], "error": "File too large (max 10 MB)."})
-    try:
-        lines = extract_statement_lines(data)
-    except ValueError as e:
-        return jsonify({"lines": [], "error": str(e)})
-    except Exception as e:
-        return jsonify({"lines": [], "error": f"Unexpected error: {e}"})
+
+    warning = None
+    lines = None
+    if is_llm_configured():
+        try:
+            lines = extract_statement_lines_llm(data)
+        except LLMExtractionError as e:
+            warning = f"Smart extraction unavailable ({e}); showing basic text-scan results instead."
+        except Exception:
+            warning = "Smart extraction failed unexpectedly; showing basic text-scan results instead."
+
+    if lines is None:
+        try:
+            lines = extract_statement_lines(data)
+        except ValueError as e:
+            return jsonify({"lines": [], "error": str(e)})
+        except Exception as e:
+            return jsonify({"lines": [], "error": f"Unexpected error: {e}"})
+
     if not lines:
         return jsonify({"lines": [], "error": "No dollar amounts found. This may be a scanned/image-based PDF."})
-    return jsonify({"lines": lines, "error": None})
+    return jsonify({"lines": lines, "error": None, "warning": warning})
 
 
 @app.route("/save-import-snapshot", methods=["POST"])
