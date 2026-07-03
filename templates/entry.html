@@ -41,6 +41,8 @@
           <tr>
             <th style="padding:10px 16px;text-align:left;font-size:0.72rem;font-weight:600;
                  text-transform:uppercase;letter-spacing:0.07em;color:var(--muted)">Description</th>
+            <th style="padding:10px 16px;text-align:left;font-size:0.72rem;font-weight:600;
+                 text-transform:uppercase;letter-spacing:0.07em;color:var(--muted);white-space:nowrap">Date</th>
             <th style="padding:10px 16px;text-align:right;font-size:0.72rem;font-weight:600;
                  text-transform:uppercase;letter-spacing:0.07em;color:var(--muted);white-space:nowrap">Amount</th>
             <th style="padding:10px 16px;font-size:0.72rem;font-weight:600;
@@ -433,6 +435,7 @@ let importTouchedKeys   = new Set();  // accounts that have ever been assigned b
 let currentImportFilename  = '';
 let editingSnapshotId   = null; // id of snapshot being edited (null = fresh import)
 let preEditFormValues   = null; // form state before Edit was clicked, for cancel restore
+let currentImportLines  = {};   // line id -> full line object (date/direction), for apply-btn read-through
 
 function saveImportSnapshot() {
   importSnapshot    = {};
@@ -447,7 +450,7 @@ function applyCurrentMappings() {
   const sums = {};
   document.querySelectorAll('#import-tbody tr').forEach(tr => {
     const sel   = tr.querySelector('select');
-    const tdAmt = tr.querySelector('td:nth-child(2)');
+    const tdAmt = tr.querySelector('td:nth-child(3)');
     if (!sel || !tdAmt) return;
     const key = sel.value;
     if (key === '__skip__') return;
@@ -511,14 +514,21 @@ function buildAssignSelect(lineId, desc, skipHint) {
 function renderImportLines(lines) {
   const tbody = document.getElementById('import-tbody');
   tbody.innerHTML = '';
+  currentImportLines = {};
   document.getElementById('import-count').textContent = lines.length;
   lines.forEach(line => {
+    currentImportLines[line.id] = line;
+
     const tr = document.createElement('tr');
     tr.style.borderBottom = '1px solid var(--border)';
 
     const tdDesc = document.createElement('td');
     tdDesc.style.cssText = 'padding:10px 16px;color:var(--text)';
     tdDesc.textContent = line.desc || '(no description)';
+
+    const tdDate = document.createElement('td');
+    tdDate.style.cssText = 'padding:10px 16px;color:var(--muted);white-space:nowrap';
+    tdDate.textContent = line.date || '—';
 
     const tdAmt = document.createElement('td');
     tdAmt.style.cssText = 'padding:10px 16px;text-align:right;font-family:monospace;color:var(--text);white-space:nowrap';
@@ -530,6 +540,7 @@ function renderImportLines(lines) {
     tdAssign.appendChild(buildAssignSelect(line.id, line.desc, line.skip_hint));
 
     tr.appendChild(tdDesc);
+    tr.appendChild(tdDate);
     tr.appendChild(tdAmt);
     tr.appendChild(tdAssign);
     tbody.appendChild(tr);
@@ -586,16 +597,19 @@ document.getElementById('apply-btn').addEventListener('click', async () => {
   document.querySelectorAll('#import-tbody tr').forEach(tr => {
     const sel    = tr.querySelector('select');
     const tdDesc = tr.querySelector('td:nth-child(1)');
-    const tdAmt  = tr.querySelector('td:nth-child(2)');
+    const tdAmt  = tr.querySelector('td:nth-child(3)');
     if (!sel || !tdDesc || !tdAmt) return;
     const key  = sel.value;
     const acct = key !== '__skip__' ? allActiveAccounts.find(a => a.key === key) : null;
+    const orig = currentImportLines[sel.dataset.lineId] || {};
     lines.push({
       desc: tdDesc.textContent,
       amount: parseFloat(tdAmt.dataset.amount) || 0,
       raw: tdAmt.textContent,
       account_key: key,
       account_label: acct?.label || null,
+      date: orig.date ?? null,
+      direction: orig.direction ?? null,
     });
   });
 
@@ -712,7 +726,7 @@ function renderImportHistory(snapshots) {
     const thead = tbl.createTHead();
     const headRow = thead.insertRow();
     headRow.style.cssText = 'background:var(--surface)';
-    [['Description', 'left'], ['Amount', 'right'], ['Assigned To', 'left']].forEach(([text, align]) => {
+    [['Description', 'left'], ['Date', 'left'], ['Amount', 'right'], ['Assigned To', 'left']].forEach(([text, align]) => {
       const th = document.createElement('th');
       th.style.cssText = `padding:8px 16px;text-align:${align};font-size:0.7rem;font-weight:600;text-transform:uppercase;letter-spacing:0.07em;color:var(--muted);white-space:nowrap`;
       th.textContent = text;
@@ -726,6 +740,7 @@ function renderImportHistory(snapshots) {
       tr.style.borderBottom = '1px solid var(--border)';
       if (skipped) tr.style.opacity = '0.45';
       const tdDesc = tr.insertCell(); tdDesc.style.cssText = 'padding:8px 16px;color:var(--text)'; tdDesc.textContent = line.desc || '(no description)';
+      const tdDate = tr.insertCell(); tdDate.style.cssText = 'padding:8px 16px;color:var(--muted);white-space:nowrap'; tdDate.textContent = line.date || '—';
       const tdAmt  = tr.insertCell(); tdAmt.style.cssText  = 'padding:8px 16px;text-align:right;font-family:monospace;color:var(--text);white-space:nowrap'; tdAmt.textContent = line.raw || ('$' + Math.abs(line.amount).toLocaleString('en-US', {minimumFractionDigits:2, maximumFractionDigits:2}));
       const tdAcct = tr.insertCell(); tdAcct.style.cssText = 'padding:8px 16px;color:var(--muted);font-style:' + (skipped ? 'italic' : 'normal'); tdAcct.textContent = skipped ? '— Skipped —' : (line.account_label || line.account_key);
     });
@@ -788,14 +803,21 @@ function renderImportHistory(snapshots) {
 function renderSavedImportLines(lines) {
   const tbody = document.getElementById('import-tbody');
   tbody.innerHTML = '';
+  currentImportLines = {};
   document.getElementById('import-count').textContent = lines.length;
   lines.forEach((line, i) => {
+    currentImportLines[i] = line;
+
     const tr = document.createElement('tr');
     tr.style.borderBottom = '1px solid var(--border)';
 
     const tdDesc = document.createElement('td');
     tdDesc.style.cssText = 'padding:10px 16px;color:var(--text)';
     tdDesc.textContent = line.desc || '(no description)';
+
+    const tdDate = document.createElement('td');
+    tdDate.style.cssText = 'padding:10px 16px;color:var(--muted);white-space:nowrap';
+    tdDate.textContent = line.date || '—';
 
     const tdAmt = document.createElement('td');
     tdAmt.style.cssText = 'padding:10px 16px;text-align:right;font-family:monospace;color:var(--text);white-space:nowrap';
@@ -811,6 +833,7 @@ function renderSavedImportLines(lines) {
     tdAssign.appendChild(sel);
 
     tr.appendChild(tdDesc);
+    tr.appendChild(tdDate);
     tr.appendChild(tdAmt);
     tr.appendChild(tdAssign);
     tbody.appendChild(tr);

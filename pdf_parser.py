@@ -7,11 +7,60 @@ import pdfplumber
 DOLLAR_RE = re.compile(r'[-+]?\s*\$[\d,]{1,12}\.\d{2}|\([\d,]{1,12}\.\d{2}\)')
 
 SKIP_HINT_RE = re.compile(
-    r'\b(closing|opening|beginning|ending)\s+balance\b|\ball accounts\b',
+    r'\b(closing|opening|beginning|ending|previous|new)\s+balance\b'
+    r'|\ball accounts\b'
+    r'|\btotal\s+(for\s+this\s+period|payments?|purchases?)\b'
+    r'|\bminimum\s+payment\b'
+    r'|\bavailable\s+(credit|balance)\b'
+    r'|\bamount\s+due\b'
+    r'|\bpage\s+\d+\s+of\s+\d+\b'
+    r'|\bstatement\s+period\b'
+    r'|\baccount\s+summary\b',
     re.IGNORECASE,
 )
 
 PAREN_NEG_RE = re.compile(r'^\((.+)\)$')
+
+# MM/DD or MM/DD/YY(YY) — the common numeric date format on bank/CC statements.
+_DATE_NUMERIC_RE = re.compile(r'(?<!\d)(\d{1,2})[/-](\d{1,2})(?:[/-](\d{2,4}))?(?!\d)')
+
+_MONTH_ABBR = {
+    'jan': 1, 'feb': 2, 'mar': 3, 'apr': 4, 'may': 5, 'jun': 6,
+    'jul': 7, 'aug': 8, 'sep': 9, 'sept': 9, 'oct': 10, 'nov': 11, 'dec': 12,
+}
+# "Jun 2" / "Jun 2, 2026" / "June 2 2026" — the format Apple Card / Robinhood tend to use.
+_DATE_MONTHNAME_RE = re.compile(
+    r'\b(jan|feb|mar|apr|may|jun|jul|aug|sep|sept|oct|nov|dec)[a-z]*\.?\s+(\d{1,2})(?:,?\s*(\d{4}))?\b',
+    re.IGNORECASE,
+)
+
+# First bare 4-digit year found anywhere in the statement — used to fill in a
+# year for lines whose date has none (e.g. "06/02" with no "/2026").
+_YEAR_RE = re.compile(r'\b(20\d{2}|19\d{2})\b')
+
+
+def _extract_date(line_text: str, fallback_year) -> str | None:
+    m = _DATE_NUMERIC_RE.search(line_text)
+    if m:
+        month, day, year = int(m.group(1)), int(m.group(2)), m.group(3)
+        if year:
+            year = int(year)
+            if year < 100:
+                year += 2000
+        else:
+            year = fallback_year
+        if year and 1 <= month <= 12 and 1 <= day <= 31:
+            return f"{year:04d}-{month:02d}-{day:02d}"
+
+    m = _DATE_MONTHNAME_RE.search(line_text)
+    if m:
+        month = _MONTH_ABBR.get(m.group(1).lower())
+        day = int(m.group(2))
+        year = int(m.group(3)) if m.group(3) else fallback_year
+        if month and year and 1 <= day <= 31:
+            return f"{year:04d}-{month:02d}-{day:02d}"
+
+    return None
 
 
 def _parse_amount(raw: str) -> float:
@@ -27,8 +76,16 @@ def extract_statement_lines(pdf_bytes: bytes) -> list[dict]:
     results = []
     try:
         with pdfplumber.open(io.BytesIO(pdf_bytes)) as pdf:
+            fallback_year = None
+            for page in pdf.pages:
+                text = page.extract_text() or ""
+                m = _YEAR_RE.search(text)
+                if m:
+                    fallback_year = int(m.group(1))
+                    break
+
             for page_num, page in enumerate(pdf.pages, start=1):
-                _extract_page(page, page_num, results)
+                _extract_page(page, page_num, results, fallback_year)
     except Exception as e:
         raise ValueError(f"Could not read PDF: {e}") from e
 
@@ -37,7 +94,7 @@ def extract_statement_lines(pdf_bytes: bytes) -> list[dict]:
     return results
 
 
-def _extract_page(page, page_num: int, results: list):
+def _extract_page(page, page_num: int, results: list, fallback_year=None):
     words = page.extract_words(keep_blank_chars=False, extra_attrs=['top'])
     if not words:
         return
@@ -69,12 +126,21 @@ def _extract_page(page, page_num: int, results: list):
         desc = re.sub(r'\s{2,}', ' ', desc).strip().strip('|:-')
         desc = desc[:200]
 
+        date = _extract_date(line_text, fallback_year)
+
         for m in matches:
             raw = m.group().strip()
             try:
                 amount = abs(_parse_amount(raw))
             except ValueError:
                 continue
+            stripped = raw.strip()
+            if stripped.startswith('-') or PAREN_NEG_RE.match(stripped):
+                direction = "debit"
+            elif stripped.startswith('+'):
+                direction = "credit"
+            else:
+                direction = "unknown"
             results.append({
                 "desc": desc,
                 "amount": amount,
@@ -82,4 +148,6 @@ def _extract_page(page, page_num: int, results: list):
                 "page": page_num,
                 "source": "text",
                 "skip_hint": bool(SKIP_HINT_RE.search(desc)),
+                "date": date,
+                "direction": direction,
             })
