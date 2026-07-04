@@ -1,7 +1,9 @@
 import csv
 import io
 import json
+import os
 import re
+import shutil
 import sqlite3
 from datetime import datetime
 from pathlib import Path
@@ -12,6 +14,18 @@ load_dotenv()
 
 from pdf_parser import extract_statement_lines
 from llm_parser import extract_statement_lines_llm, LLMExtractionError, is_llm_configured
+from db_backup import (
+    ACCOUNTS_SCHEMA_SQL,
+    IMPORT_SNAPSHOTS_SCHEMA_SQL,
+    MONTHLY_SNAPSHOTS_BASE_SCHEMA_SQL,
+    SEED_ACCOUNTS as _SEED_ACCOUNTS,
+    SEED_LABELS as _SEED_LABELS,
+    SEED_COLORS as _SEED_COLORS,
+    EXTRA_COLORS as _EXTRA_COLORS,
+    dump_database,
+    validate_payload,
+    restore_database,
+)
 
 from dateutil.relativedelta import relativedelta  # type: ignore
 
@@ -20,31 +34,7 @@ from calendar import monthrange
 from flask import Flask, Response, jsonify, redirect, render_template, request, url_for
 
 app = Flask(__name__)
-DB_PATH = Path(__file__).parent / "data" / "finances.db"
-
-# Used only for seeding the accounts table on first run
-_SEED_ACCOUNTS = ["checking", "saving", "k401", "roth", "hsa", "robinhood", "crypto", "car"]
-_SEED_LABELS = {
-    "checking": "Checking",
-    "saving": "Savings",
-    "k401": "401(k)",
-    "roth": "Roth IRA",
-    "hsa": "HSA",
-    "robinhood": "Robinhood",
-    "crypto": "Crypto",
-    "car": "Car",
-}
-_SEED_COLORS = {
-    "checking": "#6366f1",
-    "saving": "#22d3ee",
-    "k401": "#22c55e",
-    "roth": "#f59e0b",
-    "hsa": "#ec4899",
-    "robinhood": "#8b5cf6",
-    "crypto": "#14b8a6",
-    "car": "#f97316",
-}
-_EXTRA_COLORS = ["#a855f7", "#ef4444", "#84cc16", "#06b6d4", "#fb923c", "#34d399"]
+DB_PATH = Path(os.environ.get("FINANCE_DB_PATH") or (Path(__file__).parent / "data" / "finances.db"))
 
 
 def month_end_date(dt):
@@ -61,17 +51,8 @@ def get_db():
 
 def init_db():
     conn = get_db()
-    conn.execute("""
-        CREATE TABLE IF NOT EXISTS accounts (
-            id INTEGER PRIMARY KEY AUTOINCREMENT,
-            key TEXT UNIQUE NOT NULL,
-            label TEXT NOT NULL,
-            is_active INTEGER NOT NULL DEFAULT 1,
-            sort_order INTEGER NOT NULL DEFAULT 0,
-            color TEXT NOT NULL DEFAULT '#94a3b8',
-            account_type TEXT NOT NULL DEFAULT 'asset'
-        )
-    """)
+    conn.execute(ACCOUNTS_SCHEMA_SQL)
+    conn.execute(MONTHLY_SNAPSHOTS_BASE_SCHEMA_SQL)
     count = conn.execute("SELECT COUNT(*) FROM accounts").fetchone()[0]
     if count == 0:
         for i, key in enumerate(_SEED_ACCOUNTS):
@@ -85,27 +66,7 @@ def init_db():
     if "account_type" not in cols:
         conn.execute("ALTER TABLE accounts ADD COLUMN account_type TEXT NOT NULL DEFAULT 'asset'")
         conn.commit()
-    # Migrate salary → cash_flow account and rent → expense account
-    for key, label, atype, color in [
-        ("salary", "Salary (annual)", "cash_flow", "#22c55e"),
-        ("rent",   "Rent (monthly)",  "expense",   "#ef4444"),
-    ]:
-        if not conn.execute("SELECT id FROM accounts WHERE key=?", (key,)).fetchone():
-            max_order = conn.execute("SELECT MAX(sort_order) FROM accounts").fetchone()[0] or 0
-            conn.execute(
-                "INSERT INTO accounts (key, label, is_active, sort_order, color, account_type) VALUES (?,?,1,?,?,?)",
-                (key, label, max_order + 1, color, atype),
-            )
-    conn.commit()
-    conn.execute("""
-        CREATE TABLE IF NOT EXISTS import_snapshots (
-            id INTEGER PRIMARY KEY AUTOINCREMENT,
-            month_date TEXT NOT NULL,
-            imported_at TEXT NOT NULL,
-            filename TEXT,
-            lines TEXT NOT NULL
-        )
-    """)
+    conn.execute(IMPORT_SNAPSHOTS_SCHEMA_SQL)
     conn.commit()
     conn.close()
 
@@ -126,6 +87,19 @@ def get_all_accounts():
     ).fetchall()
     conn.close()
     return [dict(r) for r in rows]
+
+
+def get_months_data(all_accts):
+    conn = get_db()
+    months_data = {}
+    for acct in all_accts:
+        key = acct["key"]
+        count = conn.execute(
+            f'SELECT COUNT(*) FROM monthly_snapshots WHERE "{key}" IS NOT NULL AND "{key}" != 0'
+        ).fetchone()[0]
+        months_data[key] = count
+    conn.close()
+    return months_data
 
 
 def all_snapshots():
@@ -471,16 +445,8 @@ def delete_import_snapshot(snapshot_id):
 
 @app.route("/accounts")
 def accounts():
-    conn = get_db()
     all_accts = get_all_accounts()
-    months_data = {}
-    for acct in all_accts:
-        key = acct["key"]
-        count = conn.execute(
-            f'SELECT COUNT(*) FROM monthly_snapshots WHERE "{key}" IS NOT NULL AND "{key}" != 0'
-        ).fetchone()[0]
-        months_data[key] = count
-    conn.close()
+    months_data = get_months_data(all_accts)
     return render_template("accounts.html", accounts=all_accts, months_data=months_data, error=None)
 
 
@@ -490,7 +456,8 @@ def add_account():
     label = request.form.get("label", "").strip()
 
     def render_error(msg):
-        return render_template("accounts.html", accounts=get_all_accounts(), error=msg)
+        accts = get_all_accounts()
+        return render_template("accounts.html", accounts=accts, months_data=get_months_data(accts), error=msg)
 
     if not label:
         return render_error("Display name is required.")
@@ -559,7 +526,9 @@ def delete_account(key):
 def rename_account(key):
     label = request.form.get("label", "").strip()
     if not label:
-        return render_template("accounts.html", accounts=get_all_accounts(), error="Display name cannot be empty.")
+        accts = get_all_accounts()
+        return render_template("accounts.html", accounts=accts, months_data=get_months_data(accts),
+                                error="Display name cannot be empty.")
     conn = get_db()
     conn.execute("UPDATE accounts SET label = ? WHERE key = ?", (label, key))
     conn.commit()
@@ -594,6 +563,70 @@ def export():
         mimetype="text/csv",
         headers={"Content-Disposition": "attachment; filename=finances.csv"},
     )
+
+
+def make_pre_import_backup():
+    """Copy the current DB file to data/backups/ before a restore. Returns the
+    backup Path, or None if there's no existing/non-empty file to protect."""
+    if not DB_PATH.exists() or DB_PATH.stat().st_size == 0:
+        return None
+    backup_dir = DB_PATH.parent / "backups"
+    backup_dir.mkdir(parents=True, exist_ok=True)
+    ts = datetime.now().strftime("%Y%m%d-%H%M%S")
+    dest = backup_dir / f"{DB_PATH.stem}-pre-import-{ts}{DB_PATH.suffix}"
+    shutil.copy2(DB_PATH, dest)
+    return dest
+
+
+@app.route("/backup/export")
+def backup_export():
+    conn = get_db()
+    payload = dump_database(conn)
+    conn.close()
+    ts = datetime.now().strftime("%Y%m%d-%H%M%S")
+    return Response(
+        json.dumps(payload, indent=2),
+        mimetype="application/json",
+        headers={"Content-Disposition": f"attachment; filename=finance-backup-{ts}.json"},
+    )
+
+
+@app.route("/backup/import", methods=["POST"])
+def backup_import():
+    def render_result(error=None, success=None):
+        accts = get_all_accounts()
+        return render_template("accounts.html", accounts=accts, months_data=get_months_data(accts),
+                                error=error, success=success)
+
+    f = request.files.get("backup_file")
+    if not f or not f.filename.lower().endswith(".json"):
+        return render_result(error="Please upload a .json backup file.")
+    raw = f.stream.read(52_428_801)
+    if len(raw) > 52_428_800:
+        return render_result(error="File too large (max 50 MB).")
+    try:
+        payload = json.loads(raw)
+    except json.JSONDecodeError:
+        return render_result(error="That file isn't valid JSON.")
+
+    err = validate_payload(payload)
+    if err:
+        return render_result(error=f"Invalid backup file: {err}")
+
+    backup_path = make_pre_import_backup()
+    conn = sqlite3.connect(DB_PATH, isolation_level=None)
+    conn.row_factory = sqlite3.Row
+    try:
+        restore_database(conn, payload)
+    except Exception as e:
+        conn.close()
+        return render_result(error=f"Restore failed and was rolled back: {e}")
+    conn.close()
+
+    msg = "Backup restored successfully."
+    if backup_path:
+        msg += f" Your previous data was saved to data/backups/{backup_path.name}."
+    return render_result(success=msg)
 
 
 init_db()

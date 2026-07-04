@@ -57,7 +57,7 @@
       <div class="chart-container" id="breakdown-chart"></div>
     </div>
     <div>
-      <div style="font-size:0.8rem;color:#94a3b8;text-transform:uppercase;letter-spacing:0.08em;margin-bottom:8px">% of Net Worth Over Time</div>
+      <div style="font-size:0.8rem;color:#94a3b8;text-transform:uppercase;letter-spacing:0.08em;margin-bottom:8px">% of Total Assets Over Time</div>
       <div class="chart-container" id="allocation-trend-chart"></div>
     </div>
   </div>
@@ -222,14 +222,15 @@ Plotly.newPlot('breakdown-chart', [{
   height: 320,
 }, { responsive: true, displayModeBar: false });
 
-// ── Allocation trend (% of net worth per asset over time) ────────────────────
+// ── Allocation trend (% of total assets per asset over time) ─────────────────
 const allocationDates = allData.map(s => s.date.substring(0, 7));
 const allocationTraces = ALL_ASSETS.map(a => ({
   x: allocationDates,
   y: allData.map(s => {
     const val = s[a.key];
-    if (!s.net_worth || s.net_worth <= 0 || val == null || val <= 0) return null;
-    return (val / s.net_worth) * 100;
+    const totalAssets = ALL_ASSETS.reduce((sum, ac) => sum + (s[ac.key] || 0), 0);
+    if (!totalAssets || totalAssets <= 0 || val == null || val <= 0) return null;
+    return (val / totalAssets) * 100;
   }),
   name: a.label,
   type: 'scatter',

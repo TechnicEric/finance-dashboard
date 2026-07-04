@@ -121,6 +121,10 @@
 {% set expense_accounts        = accounts | selectattr('account_type', 'equalto', 'expense') | list %}
 {% set miscellaneous_accounts  = accounts | selectattr('account_type', 'equalto', 'miscellaneous') | list %}
 
+{% if success %}
+<div class="success" style="margin-bottom:16px">{{ success }}</div>
+{% endif %}
+
 {% if error %}
 <div class="error" style="margin-bottom:16px">{{ error }}</div>
 {% endif %}
@@ -440,13 +444,30 @@
   </form>
 </div>
 
+<div class="card">
+  <h2>Backup &amp; Restore</h2>
+  <p class="hint" style="margin-bottom:16px">
+    Download a full backup of everything &mdash; accounts, monthly history, and imported statement lines &mdash; as JSON. This is different from <a href="/export">Export CSV</a>, which only includes monthly snapshot values.
+  </p>
+  <a href="/backup/export"><button type="button">Download Full Backup (JSON)</button></a>
+
+  <h3 style="margin-top:28px;font-size:1rem">Restore from Backup</h3>
+  <p class="hint" style="color:var(--red);margin-bottom:14px">
+    <strong style="color:var(--text)">Warning:</strong> restoring replaces ALL current data (accounts, monthly history, import log) with the contents of the uploaded file. Your current data is automatically copied to <code>data/backups/</code> first, so you can always recover &mdash; but proceed carefully.
+  </p>
+  <form method="POST" action="/backup/import" enctype="multipart/form-data">
+    <input type="file" name="backup_file" accept=".json" required>
+    <button type="submit" class="btn-danger" style="margin-top:12px">Restore from Backup</button>
+  </form>
+</div>
+
 <div class="modal-overlay" id="delete-modal">
   <div class="modal-card">
     <div class="modal-title">Delete Account?</div>
     <div class="modal-body">
       <p>You are about to permanently delete <strong id="modal-label"></strong>.</p>
       <p style="margin-top:10px">This account has data in <strong id="modal-months"></strong> month(s). <strong>All of this data will be gone forever and cannot be recovered.</strong></p>
-      <p style="margin-top:10px">Consider <a href="/export" style="color:var(--accent)">exporting your data</a> before deleting.</p>
+      <p style="margin-top:10px">Consider <a href="/backup/export" style="color:var(--accent)">downloading a full backup</a> before deleting.</p>
     </div>
     <div class="modal-actions">
       <button type="button" class="btn-action" id="modal-cancel">Cancel</button>
