@@ -114,7 +114,7 @@ const ALL_ACCOUNTS    = {{ all_accounts | tojson }};
 const ACTIVE_ACCOUNTS = {{ active_accounts | tojson }};
 const ALL_ASSETS      = {{ all_assets | tojson }};
 const ALL_LIABILITIES = {{ all_liabilities | tojson }};
-const ALL_CASH_FLOWS  = {{ all_cash_flows | tojson }};
+const ALL_INCOME      = {{ all_income | tojson }};
 const ALL_EXPENSES    = {{ all_expenses | tojson }};
 
 // Build lookup maps from the DB-driven account lists
@@ -270,7 +270,7 @@ function updateForMonth(idx) {
   changeEl.textContent = change != null ? (change >= 0 ? '+' : '') + fmt(change) + pctStr : '—';
   changeEl.className = 'value' + (change == null ? '' : change >= 0 ? ' positive' : ' negative');
 
-  const totalIncome   = ALL_CASH_FLOWS.reduce((s, a) => s + (snap[a.key] || 0), 0);
+  const totalIncome   = ALL_INCOME.reduce((s, a) => s + (snap[a.key] || 0), 0);
   const totalExpenses = ALL_EXPENSES.reduce((s, a)   => s + (snap[a.key] || 0), 0);
   const netCashFlow   = (totalIncome || totalExpenses) ? totalIncome - totalExpenses : null;
   document.getElementById('stat-income').textContent   = totalIncome   ? fmt(totalIncome)   + '/mo' : '—';
@@ -355,7 +355,7 @@ const trendsTraces = ALL_ACCOUNTS.map(a => ({
 
 // Computed net cash flow trace (income minus expenses per month)
 const cashFlowValues = allData.map(s => {
-  const income   = ALL_CASH_FLOWS.reduce((sum, a) => sum + (s[a.key] || 0), 0);
+  const income   = ALL_INCOME.reduce((sum, a) => sum + (s[a.key] || 0), 0);
   const expenses = ALL_EXPENSES.reduce((sum, a)   => sum + (s[a.key] || 0), 0);
   return (income || expenses) ? income - expenses : null;
 });
@@ -388,8 +388,8 @@ Plotly.newPlot('trends-chart', allTrendsTraces, {
 const btnStates = {};
 ALL_ACCOUNTS.forEach(a => { btnStates[a.key] = true; });
 
-const TYPE_ORDER = ['asset', 'liability', 'cash_flow', 'expense', 'miscellaneous'];
-const TYPE_LABELS = { asset: 'Assets', liability: 'Liabilities', cash_flow: 'Income', expense: 'Expenses', miscellaneous: 'Misc' };
+const TYPE_ORDER = ['asset', 'liability', 'income', 'expense', 'miscellaneous'];
+const TYPE_LABELS = { asset: 'Assets', liability: 'Liabilities', income: 'Income', expense: 'Expenses', miscellaneous: 'Misc' };
 const PRESENT_TYPES = TYPE_ORDER.filter(t => ALL_ACCOUNTS.some(a => a.account_type === t));
 const activeTypes = new Set(PRESENT_TYPES); // all selected by default
 
@@ -476,7 +476,7 @@ function renderTypeFilterButtons() {
   });
 
   // Cash flow computed line toggle (only show if income or expense accounts exist)
-  if (ALL_CASH_FLOWS.length > 0 || ALL_EXPENSES.length > 0) {
+  if (ALL_INCOME.length > 0 || ALL_EXPENSES.length > 0) {
     const sep = document.createElement('span');
     sep.style.cssText = 'width:1px;background:var(--border,#2a2d3a);margin:0 4px;align-self:stretch;display:inline-block';
     filtersEl.appendChild(sep);

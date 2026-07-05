@@ -130,7 +130,7 @@ def index():
     all_accounts = get_all_accounts()
     all_assets      = [a for a in all_accounts if a["account_type"] == "asset"]
     all_liabilities = [a for a in all_accounts if a["account_type"] == "liability"]
-    all_cash_flows  = [a for a in all_accounts if a["account_type"] == "cash_flow"]
+    all_income      = [a for a in all_accounts if a["account_type"] == "income"]
     all_expenses    = [a for a in all_accounts if a["account_type"] == "expense"]
 
     dates = [r["date"][:7] for r in rows]
@@ -148,9 +148,9 @@ def index():
         if a.get("account_type") == "asset" and latest.get(a["key"]) and latest.get(a["key"]) > 0
     }
 
-    active_cash_flows = [a for a in active_accounts if a["account_type"] == "cash_flow"]
+    active_income    = [a for a in active_accounts if a["account_type"] == "income"]
     active_expenses   = [a for a in active_accounts if a["account_type"] == "expense"]
-    total_income     = sum(latest.get(a["key"]) or 0 for a in active_cash_flows)
+    total_income     = sum(latest.get(a["key"]) or 0 for a in active_income)
     total_expenses   = sum(latest.get(a["key"]) or 0 for a in active_expenses)
     net_cash_flow    = total_income - total_expenses if (total_income or total_expenses) else None
 
@@ -168,7 +168,7 @@ def index():
         all_accounts=all_accounts,
         all_assets=all_assets,
         all_liabilities=all_liabilities,
-        all_cash_flows=all_cash_flows,
+        all_income=all_income,
         all_expenses=all_expenses,
         total_income=total_income,
         total_expenses=total_expenses,
@@ -181,7 +181,7 @@ def entry():
     active_accounts = get_active_accounts()
     active_assets      = [a for a in active_accounts if a["account_type"] == "asset"]
     active_liabilities = [a for a in active_accounts if a["account_type"] == "liability"]
-    active_cash_flows    = [a for a in active_accounts if a["account_type"] == "cash_flow"]
+    active_income        = [a for a in active_accounts if a["account_type"] == "income"]
     active_expenses      = [a for a in active_accounts if a["account_type"] == "expense"]
     active_miscellaneous = [a for a in active_accounts if a["account_type"] == "miscellaneous"]
 
@@ -216,7 +216,7 @@ def entry():
                 active_accounts=active_accounts,
                 active_assets=active_assets,
                 active_liabilities=active_liabilities,
-                active_cash_flows=active_cash_flows,
+                active_income=active_income,
                 active_expenses=active_expenses,
                 active_miscellaneous=active_miscellaneous,
                 editing=None,
@@ -232,7 +232,7 @@ def entry():
                 active_accounts=active_accounts,
                 active_assets=active_assets,
                 active_liabilities=active_liabilities,
-                active_cash_flows=active_cash_flows,
+                active_income=active_income,
                 active_expenses=active_expenses,
                 active_miscellaneous=active_miscellaneous,
                 editing=None,
@@ -339,7 +339,7 @@ def entry():
         active_accounts=active_accounts,
         active_assets=active_assets,
         active_liabilities=active_liabilities,
-        active_cash_flows=active_cash_flows,
+        active_income=active_income,
         active_expenses=active_expenses,
         active_miscellaneous=active_miscellaneous,
         error=None,
@@ -483,7 +483,7 @@ def add_account():
     color = all_colors[count % len(all_colors)]
 
     account_type = request.form.get("account_type", "asset").strip()
-    if account_type not in ("asset", "liability", "cash_flow", "expense", "miscellaneous"):
+    if account_type not in ("asset", "liability", "income", "expense", "miscellaneous"):
         account_type = "asset"
 
     conn.execute(

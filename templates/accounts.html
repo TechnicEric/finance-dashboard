@@ -117,7 +117,7 @@
 
 {% set asset_accounts     = accounts | selectattr('account_type', 'equalto', 'asset') | list %}
 {% set liability_accounts = accounts | selectattr('account_type', 'equalto', 'liability') | list %}
-{% set cash_flow_accounts      = accounts | selectattr('account_type', 'equalto', 'cash_flow') | list %}
+{% set income_accounts         = accounts | selectattr('account_type', 'equalto', 'income') | list %}
 {% set expense_accounts        = accounts | selectattr('account_type', 'equalto', 'expense') | list %}
 {% set miscellaneous_accounts  = accounts | selectattr('account_type', 'equalto', 'miscellaneous') | list %}
 
@@ -243,7 +243,7 @@
   <h2 style="color:#22c55e">Income Accounts</h2>
   <p class="hint" style="margin-bottom:16px">Income sources tracked each month (salary, freelance, rental, etc.)</p>
 
-  {% if cash_flow_accounts %}
+  {% if income_accounts %}
   <table class="accounts-table">
     <thead>
       <tr>
@@ -254,7 +254,7 @@
       </tr>
     </thead>
     <tbody>
-      {% for acct in cash_flow_accounts %}
+      {% for acct in income_accounts %}
       <tr class="{{ '' if acct.is_active else 'inactive' }}" id="row-{{ acct.key }}">
         <td>
           <span class="color-dot" style="background:{{ acct.color }}"></span>
@@ -429,7 +429,7 @@
         <select name="account_type" style="width:100%;background:var(--bg);border:1px solid var(--border);border-radius:8px;padding:10px 14px;color:var(--text);font-size:0.95rem;outline:none;">
           <option value="asset">Asset</option>
           <option value="liability">Liability (Debt)</option>
-          <option value="cash_flow">Cash Flow (Income)</option>
+          <option value="income">Income</option>
           <option value="expense">Expense (Monthly Cost)</option>
           <option value="miscellaneous">Miscellaneous</option>
         </select>

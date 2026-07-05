@@ -12,7 +12,7 @@ from datetime import datetime
 SCHEMA_VERSION = 1
 
 KEY_RE = re.compile(r'^[a-z][a-z0-9_]*$')
-ACCOUNT_TYPES = {"asset", "liability", "cash_flow", "expense", "miscellaneous"}
+ACCOUNT_TYPES = {"asset", "liability", "income", "expense", "miscellaneous"}
 
 ACCOUNTS_SCHEMA_SQL = """
     CREATE TABLE IF NOT EXISTS accounts (

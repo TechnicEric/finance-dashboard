@@ -106,12 +106,12 @@
       </div>
     </div>
 
-    {% if active_cash_flows %}
+    {% if active_income %}
     <div style="border-top: 1px solid #2a2d3a; margin: 24px 0;"></div>
-    <h2 style="margin-bottom:4px">Cash Flow</h2>
+    <h2 style="margin-bottom:4px">Income</h2>
     <p class="hint" style="margin-bottom:16px">Income sources (salary, freelance, rental income, etc.)</p>
     <div class="form-grid">
-      {% for acct in active_cash_flows %}
+      {% for acct in active_income %}
       <div class="field">
         <label>{{ acct.label }}</label>
         <input type="text" name="{{ acct.key }}" data-account-key="{{ acct.key }}"
@@ -269,7 +269,7 @@
 <script>
 const assetFields     = {{ active_assets | map(attribute='key') | list | tojson }};
 const liabilityFields = {{ active_liabilities | map(attribute='key') | list | tojson }};
-const cashFlowFields  = {{ active_cash_flows | map(attribute='key') | list | tojson }};
+const incomeFields    = {{ active_income | map(attribute='key') | list | tojson }};
 const expenseFields   = {{ active_expenses | map(attribute='key') | list | tojson }};
 const allActiveAccounts = {{ active_accounts | tojson }};
 const netWorthDisplay = document.getElementById('net-worth-display');
@@ -334,7 +334,7 @@ document.querySelector('form').addEventListener('keydown', function (e) {
   let allowSubmit  = false;
 
   const accountLabels = {
-    {% for acct in active_assets + active_liabilities + active_cash_flows + active_expenses + active_miscellaneous %}
+    {% for acct in active_assets + active_liabilities + active_income + active_expenses + active_miscellaneous %}
     '{{ acct.key }}': '{{ acct.label }}',
     {% endfor %}
   };
@@ -485,7 +485,7 @@ function buildAssignSelect(lineId, desc, skipHint) {
 
   const typeGroups = [
     ['asset',         'Assets'],
-    ['cash_flow',     'Cash Flow'],
+    ['income',        'Income'],
     ['expense',       'Expenses'],
     ['liability',     'Liabilities'],
     ['miscellaneous', 'Miscellaneous'],

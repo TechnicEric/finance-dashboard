@@ -76,7 +76,7 @@ def build_accounts():
     order += 1
     accounts.append({
         "key": "salary", "label": "Salary (monthly)", "is_active": 1,
-        "sort_order": order, "color": EXTRA_COLORS[1], "account_type": "cash_flow",
+        "sort_order": order, "color": EXTRA_COLORS[1], "account_type": "income",
     })
     order += 1
     accounts.append({

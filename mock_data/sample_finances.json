@@ -80,7 +80,7 @@
       "is_active": 1,
       "sort_order": 9,
       "color": "#ef4444",
-      "account_type": "cash_flow"
+      "account_type": "income"
     },
     {
       "key": "mortgage_payment",
