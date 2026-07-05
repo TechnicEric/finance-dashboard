@@ -137,7 +137,6 @@
     <thead>
       <tr>
         <th>Name</th>
-        <th>Key</th>
         <th>Status</th>
         <th></th>
       </tr>
@@ -158,7 +157,6 @@
             </div>
           </form>
         </td>
-        <td><code>{{ acct.key }}</code></td>
         <td>
           <span class="badge {{ 'active' if acct.is_active else 'inactive' }}">
             {{ "Active" if acct.is_active else "Inactive" }}
@@ -192,7 +190,6 @@
     <thead>
       <tr>
         <th>Name</th>
-        <th>Key</th>
         <th>Status</th>
         <th></th>
       </tr>
@@ -213,7 +210,6 @@
             </div>
           </form>
         </td>
-        <td><code>{{ acct.key }}</code></td>
         <td>
           <span class="badge {{ 'active' if acct.is_active else 'inactive' }}">
             {{ "Active" if acct.is_active else "Inactive" }}
@@ -250,7 +246,6 @@
     <thead>
       <tr>
         <th>Name</th>
-        <th>Key</th>
         <th>Status</th>
         <th></th>
       </tr>
@@ -271,7 +266,6 @@
             </div>
           </form>
         </td>
-        <td><code>{{ acct.key }}</code></td>
         <td>
           <span class="badge {{ 'active' if acct.is_active else 'inactive' }}">
             {{ "Active" if acct.is_active else "Inactive" }}
@@ -308,7 +302,6 @@
     <thead>
       <tr>
         <th>Name</th>
-        <th>Key</th>
         <th>Status</th>
         <th></th>
       </tr>
@@ -329,7 +322,6 @@
             </div>
           </form>
         </td>
-        <td><code>{{ acct.key }}</code></td>
         <td>
           <span class="badge {{ 'active' if acct.is_active else 'inactive' }}">
             {{ "Active" if acct.is_active else "Inactive" }}
@@ -366,7 +358,6 @@
     <thead>
       <tr>
         <th>Name</th>
-        <th>Key</th>
         <th>Status</th>
         <th></th>
       </tr>
@@ -387,7 +378,6 @@
             </div>
           </form>
         </td>
-        <td><code>{{ acct.key }}</code></td>
         <td>
           <span class="badge {{ 'active' if acct.is_active else 'inactive' }}">
             {{ "Active" if acct.is_active else "Inactive" }}
@@ -435,11 +425,6 @@
           <option value="expense">Expense (Monthly Cost)</option>
           <option value="miscellaneous">Miscellaneous</option>
         </select>
-      </div>
-      <div class="field">
-        <label>Key *</label>
-        <input type="text" name="key" placeholder="mortgage" id="key-input" required autocomplete="off">
-        <div class="hint">Letters, numbers, underscores only. Auto-filled from name.</div>
       </div>
     </div>
     <button type="submit" style="margin-top:4px">Add Account</button>
@@ -500,22 +485,6 @@ document.querySelectorAll('.btn-rename').forEach(btn => {
     labelText.style.display = '';
     btn.style.display = '';
   });
-});
-
-// Add account key auto-fill
-const labelInput = document.querySelector('input[name="label"]');
-const keyInput   = document.getElementById('key-input');
-let keyEdited = false;
-
-keyInput.addEventListener('input', () => { keyEdited = true; });
-labelInput.addEventListener('input', () => {
-  if (!keyEdited) {
-    keyInput.value = labelInput.value
-      .toLowerCase()
-      .replace(/\s+/g, '_')
-      .replace(/[^a-z0-9_]/g, '')
-      .replace(/^[^a-z]+/, '');
-  }
 });
 
 // Delete account modal

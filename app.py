@@ -450,9 +450,22 @@ def accounts():
     return render_template("accounts.html", accounts=all_accts, months_data=months_data, error=None)
 
 
+def generate_account_key(label, existing_keys):
+    base = re.sub(r"\s+", "_", label.strip().lower())
+    base = re.sub(r"[^a-z0-9_]", "", base)
+    base = re.sub(r"^[^a-z]+", "", base)
+    if not base:
+        base = "account"
+    key = base
+    n = 2
+    while key in existing_keys:
+        key = f"{base}_{n}"
+        n += 1
+    return key
+
+
 @app.route("/accounts/add", methods=["POST"])
 def add_account():
-    key = request.form.get("key", "").strip().lower()
     label = request.form.get("label", "").strip()
 
     def render_error(msg):
@@ -461,14 +474,10 @@ def add_account():
 
     if not label:
         return render_error("Display name is required.")
-    if not re.match(r'^[a-z][a-z0-9_]*$', key):
-        return render_error("Key must start with a letter and contain only lowercase letters, numbers, and underscores.")
 
     conn = get_db()
-    existing = conn.execute("SELECT id FROM accounts WHERE key = ?", (key,)).fetchone()
-    if existing:
-        conn.close()
-        return render_error(f"An account with key '{key}' already exists.")
+    existing_keys = {r[0] for r in conn.execute("SELECT key FROM accounts").fetchall()}
+    key = generate_account_key(label, existing_keys)
 
     # Add column to monthly_snapshots if not already there
     existing_cols = [c[1] for c in conn.execute("PRAGMA table_info(monthly_snapshots)").fetchall()]
