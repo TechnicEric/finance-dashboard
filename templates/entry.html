@@ -84,7 +84,7 @@
       <div class="field">
         <label>Month</label>
         {% if editing %}
-        <input type="text" name="date" value="{{ editing.date[:7] }}" readonly style="opacity:0.5;cursor:not-allowed">
+        <input type="text" name="date" value="{{ editing.date[:7] }}" readonly>
         {% else %}
         <select name="date" id="date-input">
           {% for year, months in month_options.items() %}
@@ -439,6 +439,12 @@ let editingSnapshotId   = null; // id of snapshot being edited (null = fresh imp
 let preEditFormValues   = null; // form state before Edit was clicked, for cancel restore
 let currentImportLines  = {};   // line id -> full line object (date/direction/source/etc), for apply-btn read-through
 
+function setAccountFieldsLocked(locked) {
+  document.querySelectorAll('input[data-account-key]').forEach(el => {
+    el.readOnly = locked;
+  });
+}
+
 function saveImportSnapshot() {
   importSnapshot    = {};
   importTouchedKeys = new Set();
@@ -580,6 +586,7 @@ document.getElementById('statement-file').addEventListener('change', async (e) =
   errDiv.style.display  = 'none';
   warnDiv.style.display = 'none';
   table.style.display   = 'none';
+  setAccountFieldsLocked(true);
 
   const fd = new FormData();
   fd.append('statement', file);
@@ -610,6 +617,7 @@ document.getElementById('statement-file').addEventListener('change', async (e) =
 
 document.getElementById('apply-btn').addEventListener('click', async () => {
   document.getElementById('import-panel').style.display = 'none';
+  setAccountFieldsLocked(false);
 
   const lines = [];
   document.querySelectorAll('#import-tbody tr').forEach(tr => {
@@ -655,6 +663,7 @@ document.getElementById('apply-btn').addEventListener('click', async () => {
 
 document.getElementById('import-close').addEventListener('click', () => {
   document.getElementById('import-panel').style.display = 'none';
+  setAccountFieldsLocked(false);
   if (editingSnapshotId !== null && preEditFormValues) {
     allActiveAccounts.forEach(a => {
       const input = document.querySelector(`input[name="${a.key}"]`);
@@ -807,6 +816,7 @@ function renderImportHistory(snapshots) {
       document.getElementById('import-error').style.display  = 'none';
       document.getElementById('import-table').style.display  = '';
       document.getElementById('import-panel').style.display  = 'block';
+      setAccountFieldsLocked(true);
     });
 
     btnGroup.appendChild(toggleBtn);
