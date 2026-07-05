@@ -1,0 +1,254 @@
+{% extends "base.html" %}
+{% block content %}
+
+<div class="card">
+  <h2>Filter</h2>
+  <div style="display:flex;flex-wrap:wrap;gap:12px;align-items:flex-end">
+    <div style="flex:2;min-width:200px">
+      <label style="display:block;font-size:0.8rem;color:var(--muted);margin-bottom:6px;text-transform:uppercase;letter-spacing:0.05em">Search</label>
+      <input id="tx-search" type="text" placeholder="Description or category…"
+             style="width:100%;background:var(--bg);border:1px solid var(--border);border-radius:8px;padding:10px 14px;color:var(--text);font-size:0.9rem;outline:none">
+    </div>
+    <div style="min-width:180px">
+      <label style="display:block;font-size:0.8rem;color:var(--muted);margin-bottom:6px;text-transform:uppercase;letter-spacing:0.05em">Account</label>
+      <select id="tx-account" style="width:100%;background:var(--bg);border:1px solid var(--border);border-radius:8px;padding:10px 14px;color:var(--text);font-size:0.9rem;outline:none"></select>
+    </div>
+    <div style="min-width:130px">
+      <label style="display:block;font-size:0.8rem;color:var(--muted);margin-bottom:6px;text-transform:uppercase;letter-spacing:0.05em">From</label>
+      <select id="tx-from" style="width:100%;background:var(--bg);border:1px solid var(--border);border-radius:8px;padding:10px 14px;color:var(--text);font-size:0.9rem;outline:none"></select>
+    </div>
+    <div style="min-width:130px">
+      <label style="display:block;font-size:0.8rem;color:var(--muted);margin-bottom:6px;text-transform:uppercase;letter-spacing:0.05em">To</label>
+      <select id="tx-to" style="width:100%;background:var(--bg);border:1px solid var(--border);border-radius:8px;padding:10px 14px;color:var(--text);font-size:0.9rem;outline:none"></select>
+    </div>
+    <div style="display:flex;align-items:center;gap:8px;padding-bottom:10px">
+      <input id="tx-include-skipped" type="checkbox" style="width:16px;height:16px;cursor:pointer">
+      <label for="tx-include-skipped" style="font-size:0.85rem;color:var(--muted);cursor:pointer">Include skipped lines</label>
+    </div>
+  </div>
+</div>
+
+<div class="card">
+  <h2>Summary</h2>
+  <div id="tx-summary" style="font-size:0.95rem;color:var(--text);margin-bottom:16px"></div>
+  <div style="display:grid;grid-template-columns:1fr 1fr;gap:24px;align-items:start">
+    <div>
+      <div style="font-size:0.8rem;color:#94a3b8;text-transform:uppercase;letter-spacing:0.08em;margin-bottom:8px">By Account</div>
+      <div class="chart-container" id="tx-chart" style="min-height:60px"></div>
+    </div>
+    <div>
+      <div style="font-size:0.8rem;color:#94a3b8;text-transform:uppercase;letter-spacing:0.08em;margin-bottom:8px">Over Time</div>
+      <div class="chart-container" id="tx-trend-chart" style="min-height:60px"></div>
+    </div>
+  </div>
+</div>
+
+<div class="card">
+  <h2>Transactions</h2>
+  <div style="overflow-x:auto">
+    <table style="width:100%;border-collapse:collapse;font-size:0.9rem">
+      <thead>
+        <tr style="border-bottom:1px solid var(--border)">
+          <th data-sort="date" style="text-align:left;padding:10px 16px;color:var(--muted);cursor:pointer;user-select:none;white-space:nowrap">Date <span class="sort-arrow"></span></th>
+          <th style="text-align:left;padding:10px 16px;color:var(--muted)">Description</th>
+          <th style="text-align:left;padding:10px 16px;color:var(--muted)">Account</th>
+          <th data-sort="amount" style="text-align:right;padding:10px 16px;color:var(--muted);cursor:pointer;user-select:none;white-space:nowrap">Amount <span class="sort-arrow"></span></th>
+        </tr>
+      </thead>
+      <tbody id="tx-tbody"></tbody>
+    </table>
+  </div>
+  <div id="tx-empty" class="hint" style="display:none;padding:16px 0;text-align:center">No transactions match these filters.</div>
+</div>
+
+<script>
+const TRANSACTIONS  = {{ transactions | tojson }};
+const ALL_ACCOUNTS  = {{ all_accounts | tojson }};
+
+const ACCOUNT_LABELS = {};
+const ACCOUNT_COLORS = {};
+ALL_ACCOUNTS.forEach(a => { ACCOUNT_LABELS[a.key] = a.label; ACCOUNT_COLORS[a.key] = a.color; });
+
+const TYPE_GROUPS = [
+  ['asset', 'Assets'], ['income', 'Income'], ['expense', 'Expenses'],
+  ['liability', 'Liabilities'], ['miscellaneous', 'Miscellaneous'],
+];
+
+function fmtAmount(t) {
+  if (t.amount == null) return '—';
+  const amt  = Math.abs(t.amount);
+  const sign = t.direction === 'debit' ? '-' : t.direction === 'credit' ? '+' : '';
+  return sign + '$' + amt.toLocaleString('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 2 });
+}
+
+function sourceBadge(source) {
+  if (!source) return '';
+  const isLlm = source === 'llm';
+  return `<span style="margin-left:8px;padding:1px 6px;border-radius:999px;font-size:0.65rem;font-weight:700;` +
+    `background:${isLlm ? 'rgba(99,102,241,0.15)' : 'rgba(148,163,184,0.12)'};color:${isLlm ? 'var(--accent)' : 'var(--muted)'}">` +
+    `${isLlm ? 'AI' : 'auto'}</span>`;
+}
+
+function accountCell(t) {
+  if (t.skipped) return '<span style="color:var(--muted);font-style:italic">— Skipped —</span>';
+  const color = ACCOUNT_COLORS[t.account_key] || '#94a3b8';
+  const label = t.account_label || ACCOUNT_LABELS[t.account_key] || t.account_key || '—';
+  return `<span style="display:inline-flex;align-items:center;gap:6px">` +
+    `<span style="width:8px;height:8px;border-radius:50%;background:${color};display:inline-block;flex-shrink:0"></span>${label}</span>`;
+}
+
+// ── Populate filter dropdowns ─────────────────────────────────────────────
+const acctSelect = document.getElementById('tx-account');
+acctSelect.appendChild(new Option('All accounts', ''));
+TYPE_GROUPS.forEach(([type, label]) => {
+  const accts = ALL_ACCOUNTS.filter(a => a.account_type === type);
+  if (!accts.length) return;
+  const grp = document.createElement('optgroup');
+  grp.label = label;
+  accts.forEach(a => grp.appendChild(new Option(a.label, a.key)));
+  acctSelect.appendChild(grp);
+});
+
+const months = Array.from(new Set(TRANSACTIONS.map(t => t.month))).sort();
+const fromSelect = document.getElementById('tx-from');
+const toSelect    = document.getElementById('tx-to');
+fromSelect.appendChild(new Option('Any', ''));
+toSelect.appendChild(new Option('Any', ''));
+months.forEach(m => { fromSelect.appendChild(new Option(m, m)); toSelect.appendChild(new Option(m, m)); });
+
+// ── Filtering + sorting state ─────────────────────────────────────────────
+let sortKey = 'date';
+let sortDir = 'desc';
+
+function getFiltered() {
+  const q = document.getElementById('tx-search').value.trim().toLowerCase();
+  const acctFilter = acctSelect.value;
+  const includeSkipped = document.getElementById('tx-include-skipped').checked;
+  const fromMonth = fromSelect.value;
+  const toMonth = toSelect.value;
+
+  let rows = TRANSACTIONS.filter(t => {
+    if (!includeSkipped && t.skipped) return false;
+    if (acctFilter && t.account_key !== acctFilter) return false;
+    if (fromMonth && t.month < fromMonth) return false;
+    if (toMonth && t.month > toMonth) return false;
+    if (q) {
+      const hay = ((t.desc || '') + ' ' + (t.category_guess || '')).toLowerCase();
+      if (!hay.includes(q)) return false;
+    }
+    return true;
+  });
+
+  rows.sort((a, b) => {
+    let av, bv;
+    if (sortKey === 'amount') { av = a.amount || 0; bv = b.amount || 0; }
+    else { av = a.date || ''; bv = b.date || ''; }
+    if (av < bv) return sortDir === 'asc' ? -1 : 1;
+    if (av > bv) return sortDir === 'asc' ? 1 : -1;
+    return 0;
+  });
+
+  return rows;
+}
+
+function render() {
+  const rows = getFiltered();
+
+  // Summary
+  const total = rows.reduce((sum, t) => sum + (t.amount || 0), 0);
+  document.getElementById('tx-summary').textContent =
+    rows.length + (rows.length === 1 ? ' transaction' : ' transactions') +
+    ' · $' + total.toLocaleString('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 2 }) + ' total';
+
+  // Chart — totals by account
+  const sums = {};
+  rows.forEach(t => { if (!t.skipped) sums[t.account_key] = (sums[t.account_key] || 0) + (t.amount || 0); });
+  const keys = Object.keys(sums).sort((a, b) => sums[a] - sums[b]);
+  Plotly.react('tx-chart', [{
+    x: keys.map(k => sums[k]),
+    y: keys.map(k => ACCOUNT_LABELS[k] || k),
+    type: 'bar',
+    orientation: 'h',
+    marker: { color: keys.map(k => ACCOUNT_COLORS[k] || '#94a3b8') },
+    hovertemplate: '<b>%{y}</b><br>$%{x:,.2f}<extra></extra>',
+  }], {
+    paper_bgcolor: 'transparent',
+    plot_bgcolor: 'transparent',
+    margin: { t: 8, l: 140, r: 24, b: 40 },
+    xaxis: { gridcolor: '#2a2d3a', tickfont: { color: '#94a3b8', size: 11 }, tickprefix: '$', tickformat: ',.0f' },
+    yaxis: { tickfont: { color: '#94a3b8', size: 11 } },
+    font: { family: '-apple-system, sans-serif' },
+    height: Math.max(80, keys.length * 32 + 40),
+  }, { responsive: true, displayModeBar: false });
+
+  // Chart — total $ per month, across the filtered range
+  const monthSums = {};
+  rows.forEach(t => { monthSums[t.month] = (monthSums[t.month] || 0) + (t.amount || 0); });
+  const monthKeys = Object.keys(monthSums).sort();
+  Plotly.react('tx-trend-chart', [{
+    x: monthKeys,
+    y: monthKeys.map(m => monthSums[m]),
+    type: 'bar',
+    marker: { color: '#6366f1' },
+    hovertemplate: '<b>%{x}</b><br>$%{y:,.2f}<extra></extra>',
+  }], {
+    paper_bgcolor: 'transparent',
+    plot_bgcolor: 'transparent',
+    margin: { t: 8, l: 60, r: 16, b: 40 },
+    xaxis: { gridcolor: '#2a2d3a', tickfont: { color: '#94a3b8', size: 11 }, linecolor: '#2a2d3a' },
+    yaxis: { gridcolor: '#2a2d3a', tickfont: { color: '#94a3b8', size: 11 }, tickprefix: '$', tickformat: ',.0f' },
+    font: { family: '-apple-system, sans-serif' },
+    height: Math.max(80, keys.length * 32 + 40),
+  }, { responsive: true, displayModeBar: false });
+
+  // Table
+  const tbody = document.getElementById('tx-tbody');
+  tbody.innerHTML = '';
+  document.getElementById('tx-empty').style.display = rows.length ? 'none' : 'block';
+  rows.forEach(t => {
+    const tr = document.createElement('tr');
+    tr.style.cssText = 'border-bottom:1px solid var(--border);cursor:pointer';
+    tr.title = t.filename ? 'From: ' + t.filename : '';
+    tr.addEventListener('click', () => { window.location.href = '/entry?month=' + t.month; });
+
+    const tdDate = document.createElement('td');
+    tdDate.style.cssText = 'padding:10px 16px;color:var(--muted);white-space:nowrap';
+    tdDate.textContent = t.date || '—';
+
+    const tdDesc = document.createElement('td');
+    tdDesc.style.cssText = 'padding:10px 16px;color:var(--text)';
+    tdDesc.innerHTML = (t.desc || '(no description)') + sourceBadge(t.source);
+
+    const tdAcct = document.createElement('td');
+    tdAcct.style.cssText = 'padding:10px 16px;color:var(--text)';
+    tdAcct.innerHTML = accountCell(t);
+
+    const tdAmt = document.createElement('td');
+    tdAmt.style.cssText = 'padding:10px 16px;text-align:right;font-family:monospace;color:var(--text);white-space:nowrap';
+    tdAmt.textContent = fmtAmount(t);
+
+    tr.append(tdDate, tdDesc, tdAcct, tdAmt);
+    tbody.appendChild(tr);
+  });
+
+  document.querySelectorAll('th[data-sort] .sort-arrow').forEach(el => el.textContent = '');
+  const activeArrow = document.querySelector(`th[data-sort="${sortKey}"] .sort-arrow`);
+  if (activeArrow) activeArrow.textContent = sortDir === 'asc' ? '▲' : '▼';
+}
+
+document.querySelectorAll('th[data-sort]').forEach(th => {
+  th.addEventListener('click', () => {
+    const key = th.dataset.sort;
+    if (sortKey === key) sortDir = sortDir === 'asc' ? 'desc' : 'asc';
+    else { sortKey = key; sortDir = key === 'date' ? 'desc' : 'desc'; }
+    render();
+  });
+});
+
+['tx-search', 'tx-account', 'tx-from', 'tx-to', 'tx-include-skipped'].forEach(id => {
+  document.getElementById(id).addEventListener('input', render);
+});
+
+render();
+</script>
+{% endblock %}

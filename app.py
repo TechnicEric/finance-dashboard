@@ -545,6 +545,42 @@ def rename_account(key):
     return redirect(url_for("accounts"))
 
 
+@app.route("/transactions")
+def transactions():
+    conn = get_db()
+    rows = conn.execute(
+        "SELECT id, month_date, filename, lines FROM import_snapshots ORDER BY month_date"
+    ).fetchall()
+    conn.close()
+
+    txns = []
+    for snap in rows:
+        try:
+            lines = json.loads(snap["lines"])
+        except (json.JSONDecodeError, TypeError):
+            lines = []
+        for i, line in enumerate(lines):
+            if not isinstance(line, dict):
+                continue
+            account_key = line.get("account_key")
+            txns.append({
+                "id": f'{snap["id"]}-{i}',
+                "month": snap["month_date"][:7],
+                "date": line.get("date") or snap["month_date"],
+                "desc": line.get("desc") or "",
+                "amount": line.get("amount"),
+                "direction": line.get("direction"),
+                "account_key": account_key,
+                "account_label": line.get("account_label"),
+                "category_guess": line.get("category_guess"),
+                "source": line.get("source"),
+                "filename": snap["filename"],
+                "skipped": not account_key or account_key == "__skip__",
+            })
+
+    return render_template("transactions.html", transactions=txns, all_accounts=get_all_accounts())
+
+
 @app.route("/delete-month", methods=["POST"])
 def delete_month():
     date_str = request.form.get("date", "").strip()

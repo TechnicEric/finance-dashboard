@@ -149,31 +149,62 @@ def build_monthly_snapshots(rng, months):
     return snapshots
 
 
-def build_import_snapshots(rng, months):
+# (description, amount range, direction, account_key, category_guess, source) — account_key
+# "__skip__" mimics a line the user left unassigned, to exercise that filter too.
+IMPORT_LINE_TEMPLATES = [
+    ("PAYROLL DEPOSIT", (3100, 3400), "credit", "salary", "salary", "llm"),
+    ("WHOLE FOODS MARKET", (60, 140), "debit", "groceries", "groceries", "llm"),
+    ("TRADER JOE'S", (30, 90), "debit", "groceries", "groceries", "text"),
+    ("NETFLIX.COM", (15.49, 15.49), "debit", "subscriptions", "subscriptions", "text"),
+    ("SPOTIFY USA", (10.99, 10.99), "debit", "subscriptions", "subscriptions", "llm"),
+    ("MORTGAGE PAYMENT", (1950, 2050), "debit", "mortgage_payment", "housing", "text"),
+    ("ELECTRIC COMPANY", (70, 160), "debit", "__skip__", "utilities", "llm"),
+    ("AMAZON.COM", (20, 200), "debit", "__skip__", "shopping", "llm"),
+]
+
+
+def build_import_snapshots(rng, months, accounts):
+    labels = {a["key"]: a["label"] for a in accounts}
     now = datetime.now().replace(day=1)
-    sample_month = month_end_date(now)
-    lines = [
-        {"id": 0, "text": "PAYROLL DEPOSIT", "amount": 3250.0, "date": sample_month, "direction": "credit", "source": "text"},
-        {"id": 1, "text": "WHOLE FOODS MARKET", "amount": -86.42, "date": sample_month, "direction": "debit", "source": "text"},
-        {"id": 2, "text": "ELECTRIC COMPANY", "amount": -110.15, "date": sample_month, "direction": "debit", "source": "text"},
-        {"id": 3, "text": "STREAMING SERVICE", "amount": -15.99, "date": sample_month, "direction": "debit", "source": "text"},
-    ]
-    return [{
-        "month_date": sample_month,
-        "imported_at": datetime.now().isoformat(),
-        "filename": "mock-statement.pdf",
-        "lines": lines,
-    }]
+    dates = [now - relativedelta(months=i) for i in range(min(months, 6))]
+    dates.reverse()
+
+    snapshots = []
+    for dt in dates:
+        month_date = month_end_date(dt)
+        lines = []
+        for desc, (lo, hi), direction, account_key, category, source in IMPORT_LINE_TEMPLATES:
+            amount = round(rng.uniform(lo, hi), 2)
+            lines.append({
+                "desc": desc,
+                "amount": amount,
+                "raw": ("+" if direction == "credit" else "-") + f"${amount:,.2f}",
+                "account_key": account_key,
+                "account_label": labels.get(account_key),
+                "date": month_date,
+                "direction": direction,
+                "source": source,
+                "category_guess": category,
+                "confidence": "high" if source == "text" else rng.choice(["high", "medium"]),
+            })
+        snapshots.append({
+            "month_date": month_date,
+            "imported_at": datetime.now().isoformat(),
+            "filename": f"statement-{month_date[:7]}.pdf",
+            "lines": lines,
+        })
+    return snapshots
 
 
 def generate(months, seed):
     rng = random.Random(seed)
+    accounts = build_accounts()
     payload = {
         "schema_version": SCHEMA_VERSION,
         "exported_at": datetime.now().isoformat(),
-        "accounts": build_accounts(),
+        "accounts": accounts,
         "monthly_snapshots": build_monthly_snapshots(rng, months),
-        "import_snapshots": build_import_snapshots(rng, months),
+        "import_snapshots": build_import_snapshots(rng, months, accounts),
     }
     err = validate_payload(payload)
     if err:
