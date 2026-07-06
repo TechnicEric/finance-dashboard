@@ -309,6 +309,18 @@ def entry():
             f"INSERT OR REPLACE INTO monthly_snapshots ({','.join(cols)}) VALUES ({','.join(placeholders)})",
             list(data.values()),
         )
+
+        try:
+            pending_deleted_ids = [int(i) for i in json.loads(form.get("pending_deleted_snapshot_ids", "[]"))]
+        except (json.JSONDecodeError, TypeError, ValueError):
+            pending_deleted_ids = []
+        if pending_deleted_ids:
+            placeholders_del = ",".join("?" for _ in pending_deleted_ids)
+            conn.execute(
+                f"DELETE FROM import_snapshots WHERE month_date = ? AND id IN ({placeholders_del})",
+                [date_str] + pending_deleted_ids,
+            )
+
         conn.commit()
         conn.close()
         if form.get("action") == "apply":

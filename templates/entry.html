@@ -210,6 +210,7 @@
 
     <div style="display:flex;gap:12px;align-items:center;margin-top:8px">
       <input type="hidden" name="action" id="form-action" value="save">
+      <input type="hidden" name="pending_deleted_snapshot_ids" id="pending-deleted-ids" value="[]">
       <button type="submit" id="save-btn">{{ "Update Snapshot" if editing else "Save Snapshot" }}</button>
       <button type="submit" id="apply-save-btn"
               style="background:var(--surface);border:1px solid var(--border);color:var(--text);
@@ -439,6 +440,23 @@ let currentImportFilename  = '';
 let editingSnapshotId   = null; // id of snapshot being edited (null = fresh import)
 let preEditFormValues   = null; // form state before Edit was clicked, for cancel restore
 let currentImportLines  = {};   // line id -> full line object (date/direction/source/etc), for apply-btn read-through
+let pendingDeletions    = new Map(); // snapshot.id -> snap, staged for deletion until Save/Apply
+
+function syncPendingDeletedIdsField() {
+  document.getElementById('pending-deleted-ids').value = JSON.stringify([...pendingDeletions.keys()]);
+}
+
+function applySnapshotDelta(snap, sign) {
+  snap.lines.forEach(line => {
+    if (!line.account_key || line.account_key === '__skip__') return;
+    const input = document.querySelector(`input[name="${line.account_key}"]`);
+    if (!input) return;
+    const current = parseFloat((input.value || '').replace(/[$,]/g, '')) || 0;
+    const updated = Math.round((current + sign * line.amount) * 100) / 100;
+    input.value    = updated % 1 === 0 ? String(updated) : updated.toFixed(2);
+  });
+  recalc();
+}
 
 function setAccountFieldsLocked(locked) {
   document.querySelectorAll('input[data-account-key]').forEach(el => {
@@ -727,7 +745,7 @@ function renderImportHistory(snapshots) {
     deleteBtn.style.cssText = 'background:none;border:1px solid #ef4444;color:#ef4444;cursor:pointer;font-size:0.75rem;border-radius:4px;padding:4px 10px;white-space:nowrap';
     deleteBtn.textContent = 'Delete';
     let deleteConfirmTimer = null;
-    deleteBtn.addEventListener('click', async () => {
+    deleteBtn.addEventListener('click', () => {
       if (deleteBtn.dataset.confirming !== 'true') {
         deleteBtn.dataset.confirming = 'true';
         deleteBtn.textContent = 'Confirm?';
@@ -740,24 +758,39 @@ function renderImportHistory(snapshots) {
         return;
       }
       clearTimeout(deleteConfirmTimer);
-      try {
-        const delRes  = await fetch('/api/import-snapshots/' + snap.id, { method: 'DELETE' });
-        const delJson = await delRes.json();
-        if (delJson.updated_balances) {
-          Object.entries(delJson.updated_balances).forEach(([key, val]) => {
-            const input = document.querySelector(`input[name="${key}"]`);
-            if (input) input.value = val;
-          });
-          recalc();
-        }
-        const monthEl  = document.querySelector('[name="date"]');
-        const monthVal = (monthEl?.value || '').trim();
-        if (/^\d{4}-\d{2}$/.test(monthVal)) {
-          const res = await fetch('/api/import-snapshots?date=' + encodeURIComponent(monthVal));
-          renderImportHistory(await res.json());
-        }
-      } catch (_) {}
+      deleteBtn.dataset.confirming = '';
+      deleteBtn.textContent = 'Delete';
+      deleteBtn.style.background = 'none';
+      applySnapshotDelta(snap, -1);
+      pendingDeletions.set(snap.id, snap);
+      syncPendingDeletedIdsField();
+      setPendingUI(true);
     });
+
+    const undoBtn = document.createElement('button');
+    undoBtn.type = 'button';
+    undoBtn.style.cssText = 'background:none;border:1px solid var(--border);color:var(--text);cursor:pointer;font-size:0.75rem;border-radius:4px;padding:4px 10px;white-space:nowrap';
+    undoBtn.textContent = 'Undo';
+    undoBtn.addEventListener('click', () => {
+      applySnapshotDelta(snap, 1);
+      pendingDeletions.delete(snap.id);
+      syncPendingDeletedIdsField();
+      setPendingUI(false);
+    });
+
+    function setPendingUI(pending) {
+      card.style.opacity = pending ? '0.5' : '';
+      fname.style.textDecoration = pending ? 'line-through' : '';
+      when.textContent = pending ? 'Pending deletion — removed when you save' : (dateStr + ' · ' + lineLabel);
+      btnGroup.innerHTML = '';
+      if (pending) {
+        btnGroup.appendChild(undoBtn);
+      } else {
+        btnGroup.appendChild(toggleBtn);
+        btnGroup.appendChild(editBtn);
+        btnGroup.appendChild(deleteBtn);
+      }
+    }
 
     const tbl = document.createElement('table');
     tbl.style.cssText = 'display:none;width:100%;border-collapse:collapse;font-size:0.8rem';
@@ -828,9 +861,7 @@ function renderImportHistory(snapshots) {
       setAccountFieldsLocked(true);
     });
 
-    btnGroup.appendChild(toggleBtn);
-    btnGroup.appendChild(editBtn);
-    btnGroup.appendChild(deleteBtn);
+    setPendingUI(pendingDeletions.has(snap.id));
     hdr.appendChild(info);
     hdr.appendChild(btnGroup);
     card.appendChild(hdr);
