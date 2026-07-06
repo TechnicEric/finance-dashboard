@@ -84,9 +84,10 @@ function fmtAmount(t) {
 function sourceBadge(source) {
   if (!source) return '';
   const isLlm = source === 'llm';
+  const label = isLlm ? 'AI' : (source === 'csv' ? 'CSV' : 'auto');
   return `<span style="margin-left:8px;padding:1px 6px;border-radius:999px;font-size:0.65rem;font-weight:700;` +
     `background:${isLlm ? 'rgba(99,102,241,0.15)' : 'rgba(148,163,184,0.12)'};color:${isLlm ? 'var(--accent)' : 'var(--muted)'}">` +
-    `${isLlm ? 'AI' : 'auto'}</span>`;
+    `${label}</span>`;
 }
 
 function accountCell(t) {

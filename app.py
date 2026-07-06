@@ -14,6 +14,7 @@ load_dotenv()
 
 from pdf_parser import extract_statement_lines
 from llm_parser import extract_statement_lines_llm, LLMExtractionError, is_llm_configured
+from csv_parser import extract_statement_lines_csv
 from db_backup import (
     ACCOUNTS_SCHEMA_SQL,
     IMPORT_SNAPSHOTS_SCHEMA_SQL,
@@ -366,11 +367,23 @@ def api_month_data():
 @app.route("/parse-statement", methods=["POST"])
 def parse_statement():
     f = request.files.get("statement")
-    if not f or not f.filename.lower().endswith(".pdf"):
-        return jsonify({"lines": [], "error": "Please upload a PDF file."})
+    filename = (f.filename or "").lower() if f else ""
+    if not f or not (filename.endswith(".pdf") or filename.endswith(".csv")):
+        return jsonify({"lines": [], "error": "Please upload a PDF or CSV file."})
     data = f.stream.read(10_485_761)
     if len(data) > 10_485_760:
         return jsonify({"lines": [], "error": "File too large (max 10 MB)."})
+
+    if filename.endswith(".csv"):
+        try:
+            lines = extract_statement_lines_csv(data)
+        except ValueError as e:
+            return jsonify({"lines": [], "error": str(e)})
+        except Exception as e:
+            return jsonify({"lines": [], "error": f"Unexpected error: {e}"})
+        if not lines:
+            return jsonify({"lines": [], "error": "No transactions found in this file."})
+        return jsonify({"lines": lines, "error": None, "warning": None})
 
     warning = None
     lines = None
