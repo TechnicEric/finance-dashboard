@@ -69,6 +69,15 @@ def init_db():
         conn.commit()
     conn.execute(IMPORT_SNAPSHOTS_SCHEMA_SQL)
     conn.commit()
+
+    # Round any pre-existing balances to the nearest cent (fixes float drift from formula entry/imports)
+    numeric_cols = [
+        c[1] for c in conn.execute("PRAGMA table_info(monthly_snapshots)").fetchall()
+        if c[2] == "REAL"
+    ]
+    for col in numeric_cols:
+        conn.execute(f'UPDATE monthly_snapshots SET "{col}" = ROUND("{col}", 2) WHERE "{col}" IS NOT NULL')
+    conn.commit()
     conn.close()
 
 
@@ -279,20 +288,20 @@ def entry():
             key = acct["key"]
             if key in active_keys:
                 val = parse_field(key)
-                data[key] = max(0, val) if val is not None else None
+                data[key] = round(max(0, val), 2) if val is not None else None
             else:
                 data[key] = existing_data.get(key)
 
         net_worth_raw = parse_field("net_worth")
         if net_worth_raw:
-            data["net_worth"] = net_worth_raw
+            data["net_worth"] = round(net_worth_raw, 2)
         else:
             asset_total = sum(v for a in all_accts if a["account_type"] == "asset"
                               for v in [data.get(a["key"])] if v)
             liab_total  = sum(v for a in all_accts if a["account_type"] == "liability"
                               for v in [data.get(a["key"])] if v)
             net = asset_total - liab_total
-            data["net_worth"] = net if (asset_total or liab_total) else None
+            data["net_worth"] = round(net, 2) if (asset_total or liab_total) else None
 
         cols = list(data.keys())
         placeholders = ["?" for _ in cols]
@@ -451,9 +460,62 @@ def api_import_snapshots():
 
 @app.route("/api/import-snapshots/<int:snapshot_id>", methods=["DELETE"])
 def delete_import_snapshot(snapshot_id):
+    updated_balances = {}
     with get_db() as conn:
+        row = conn.execute(
+            "SELECT month_date, lines FROM import_snapshots WHERE id = ?", (snapshot_id,)
+        ).fetchone()
+        if row is None:
+            return jsonify({"ok": False, "error": "Not found"}), 404
+
+        try:
+            lines = json.loads(row["lines"])
+        except (json.JSONDecodeError, TypeError):
+            lines = []
+
+        deltas = {}
+        for line in lines:
+            if not isinstance(line, dict):
+                continue
+            key = line.get("account_key")
+            if not key or key == "__skip__":
+                continue
+            deltas[key] = deltas.get(key, 0) + (line.get("amount") or 0)
+
+        if deltas:
+            snap_row = conn.execute(
+                "SELECT * FROM monthly_snapshots WHERE date = ?", (row["month_date"],)
+            ).fetchone()
+            if snap_row is not None:
+                snap_data = dict(snap_row)
+                accts_by_key = {a["key"]: a for a in get_all_accounts()}
+                net_worth_delta = 0.0
+
+                for key, amount in deltas.items():
+                    acct = accts_by_key.get(key)
+                    if acct is None or key not in snap_data:
+                        continue
+                    current = snap_data.get(key) or 0
+                    updated_balances[key] = round(max(0, current - amount), 2)
+                    if acct["account_type"] == "asset":
+                        net_worth_delta -= amount
+                    elif acct["account_type"] == "liability":
+                        net_worth_delta += amount
+
+                if updated_balances:
+                    set_clauses = [f'"{k}" = ?' for k in updated_balances]
+                    values = list(updated_balances.values())
+                    if snap_data.get("net_worth") is not None and net_worth_delta:
+                        set_clauses.append("net_worth = ?")
+                        values.append(round(snap_data["net_worth"] + net_worth_delta, 2))
+                    values.append(row["month_date"])
+                    conn.execute(
+                        f"UPDATE monthly_snapshots SET {', '.join(set_clauses)} WHERE date = ?",
+                        values,
+                    )
+
         conn.execute("DELETE FROM import_snapshots WHERE id = ?", (snapshot_id,))
-    return jsonify({"ok": True})
+    return jsonify({"ok": True, "updated_balances": updated_balances})
 
 
 @app.route("/accounts")
