@@ -433,7 +433,6 @@ document.querySelector('form').addEventListener('keydown', function (e) {
 })();
 
 // --- Statement Import ---
-const IMPORT_LS_PREFIX = 'stmt_mapping_';
 let importSnapshot      = {};   // field values captured when a PDF is loaded
 let importTouchedKeys   = new Set();  // accounts that have ever been assigned by the importer
 let currentImportFilename  = '';
@@ -496,11 +495,7 @@ function applyCurrentMappings() {
   recalc();
 }
 
-function normalizeDesc(desc) {
-  return desc.toLowerCase().replace(/\s+/g, ' ').trim().slice(0, 40);
-}
-
-function buildAssignSelect(lineId, desc, skipHint) {
+function buildAssignSelect(lineId, skipHint) {
   const sel = document.createElement('select');
   sel.dataset.lineId = lineId;
   sel.style.cssText = 'width:100%;background:var(--bg);border:1px solid var(--border);' +
@@ -524,15 +519,11 @@ function buildAssignSelect(lineId, desc, skipHint) {
     sel.appendChild(grp);
   });
 
-  const savedKey = localStorage.getItem(IMPORT_LS_PREFIX + normalizeDesc(desc));
-  if (savedKey && sel.querySelector(`option[value="${CSS.escape(savedKey)}"]`)) {
-    sel.value = savedKey;
-  } else if (skipHint) {
+  if (skipHint) {
     sel.value = '__skip__';
   }
 
   sel.addEventListener('change', () => {
-    localStorage.setItem(IMPORT_LS_PREFIX + normalizeDesc(desc), sel.value);
     applyCurrentMappings();
   });
   return sel;
@@ -574,7 +565,7 @@ function renderImportLines(lines) {
 
     const tdAssign = document.createElement('td');
     tdAssign.style.cssText = 'padding:6px 16px 6px 8px;min-width:180px';
-    tdAssign.appendChild(buildAssignSelect(line.id, line.desc, line.skip_hint));
+    tdAssign.appendChild(buildAssignSelect(line.id, line.skip_hint));
 
     tr.appendChild(tdDesc);
     tr.appendChild(tdDate);
@@ -898,8 +889,7 @@ function renderSavedImportLines(lines) {
 
     const tdAssign = document.createElement('td');
     tdAssign.style.cssText = 'padding:6px 16px 6px 8px;min-width:180px';
-    const sel = buildAssignSelect(i, line.desc, !line.account_key || line.account_key === '__skip__');
-    // Prefer the saved assignment over localStorage
+    const sel = buildAssignSelect(i, !line.account_key || line.account_key === '__skip__');
     const savedKey = line.account_key || '__skip__';
     if (sel.querySelector(`option[value="${CSS.escape(savedKey)}"]`)) sel.value = savedKey;
     tdAssign.appendChild(sel);
