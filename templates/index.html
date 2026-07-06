@@ -46,7 +46,9 @@
 
 <div class="card">
   <h2>Net Worth Over Time</h2>
+  <div id="range-change" style="text-align:center;font-size:0.95rem;font-weight:700;margin-bottom:10px;min-height:1.3em"></div>
   <div class="chart-container" id="nw-chart"></div>
+  <div id="range-filters" style="display:flex;gap:6px;justify-content:center;margin-top:12px"></div>
   <div class="hint" style="margin-top:8px;text-align:center">Click any point to explore that month</div>
 </div>
 
@@ -126,9 +128,31 @@ function fmt(n) {
   return n != null ? '$' + Math.round(n).toLocaleString('en-US') : '—';
 }
 
+function pillStyle(on) {
+  return {
+    background: on ? 'var(--accent, #6366f1)' : 'var(--surface, #1e2130)',
+    color: on ? '#fff' : 'var(--muted, #94a3b8)',
+    border: '1px solid ' + (on ? 'var(--accent, #6366f1)' : 'var(--border, #2a2d3a)'),
+    borderRadius: '20px', padding: '3px 12px', fontSize: '0.75rem', fontWeight: '600',
+    cursor: 'pointer', transition: 'all 0.15s', letterSpacing: '0.04em',
+  };
+}
+
 // Build index: YYYY-MM -> allData index
 const byDate = {};
 allData.forEach((snap, i) => { byDate[snap.date.substring(0, 7)] = i; });
+
+// ── Time-range filter (3M / 6M / 1Y / ALL) ────────────────────────────────────
+const RANGE_ORDER = ['3M', '6M', '1Y', 'ALL'];
+const RANGES = { '3M': 3, '6M': 6, '1Y': 12, 'ALL': null };
+let currentRange = 'ALL';
+let selectedIdx = null;
+
+function getRangeStartIndex(rangeKey, length) {
+  const months = RANGES[rangeKey];
+  if (months == null || length === 0) return 0;
+  return Math.max(0, length - months);
+}
 
 // ── Line chart ──────────────────────────────────────────────────────────────
 const pctGrowths = chartData.net_worths.map((nw, i) => {
@@ -173,8 +197,9 @@ Plotly.newPlot('nw-chart', [
   paper_bgcolor: 'transparent',
   plot_bgcolor: 'transparent',
   margin: { t: 16, l: 70, r: 60, b: 48 },
-  xaxis: { gridcolor: '#2a2d3a', tickfont: { color: '#94a3b8', size: 11 }, linecolor: '#2a2d3a' },
-  yaxis: { gridcolor: '#2a2d3a', tickfont: { color: '#94a3b8', size: 11 }, tickprefix: '$', tickformat: ',.0f' },
+  dragmode: false,
+  xaxis: { gridcolor: '#2a2d3a', tickfont: { color: '#94a3b8', size: 11 }, linecolor: '#2a2d3a', fixedrange: true },
+  yaxis: { gridcolor: '#2a2d3a', tickfont: { color: '#94a3b8', size: 11 }, tickprefix: '$', tickformat: ',.0f', fixedrange: true },
   yaxis2: {
     tickfont: { color: '#94a3b8', size: 11 },
     ticksuffix: '%',
@@ -185,6 +210,7 @@ Plotly.newPlot('nw-chart', [
     zeroline: true,
     zerolinecolor: '#3f4254',
     zerolinewidth: 1,
+    fixedrange: true,
   },
   legend: { font: { color: '#94a3b8', size: 11 }, bgcolor: 'transparent', x: 0, y: 1 },
   showlegend: true,
@@ -254,6 +280,7 @@ Plotly.newPlot('allocation-trend-chart', allocationTraces, {
 // ── Update all panels for a selected month ───────────────────────────────────
 function updateForMonth(idx) {
   const snap = allData[idx];
+  selectedIdx = idx;
   const prev = idx > 0 ? allData[idx - 1] : null;
   const dateLabel = snap.date.substring(0, 7);
 
@@ -431,14 +458,6 @@ function renderTypeFilterButtons() {
   filtersEl.innerHTML = '';
   const typeBtns = {};
 
-  const pillStyle = (on) => ({
-    background: on ? 'var(--accent, #6366f1)' : 'var(--surface, #1e2130)',
-    color: on ? '#fff' : 'var(--muted, #94a3b8)',
-    border: '1px solid ' + (on ? 'var(--accent, #6366f1)' : 'var(--border, #2a2d3a)'),
-    borderRadius: '20px', padding: '3px 12px', fontSize: '0.75rem', fontWeight: '600',
-    cursor: 'pointer', transition: 'all 0.15s', letterSpacing: '0.04em',
-  });
-
   // "All" button — resets to all types selected
   const allBtn = document.createElement('button');
   allBtn.textContent = 'All';
@@ -499,14 +518,88 @@ function renderTypeFilterButtons() {
   }
 }
 
+// ── Net worth change summary for the selected range ───────────────────────────
+function renderRangeChange(slicedNetWorths) {
+  const el = document.getElementById('range-change');
+  if (!el) return;
+
+  let first = null, last = null, firstIdx = -1, lastIdx = -1;
+  for (let i = 0; i < slicedNetWorths.length; i++) {
+    if (slicedNetWorths[i] != null) { first = slicedNetWorths[i]; firstIdx = i; break; }
+  }
+  for (let i = slicedNetWorths.length - 1; i >= 0; i--) {
+    if (slicedNetWorths[i] != null) { last = slicedNetWorths[i]; lastIdx = i; break; }
+  }
+
+  if (first == null || last == null || firstIdx === lastIdx) {
+    el.textContent = '—';
+    el.className = '';
+    el.style.color = 'var(--muted)';
+    return;
+  }
+
+  const diff = last - first;
+  const pct = first !== 0 ? (diff / Math.abs(first)) * 100 : null;
+  const arrow = diff > 0 ? '▲' : diff < 0 ? '▼' : '';
+  const pctStr = pct != null ? ` (${pct >= 0 ? '+' : ''}${pct.toFixed(1)}%)` : '';
+  el.style.color = '';
+  el.className = diff >= 0 ? 'positive' : 'negative';
+  el.textContent = `${arrow} ${fmt(Math.abs(diff))}${pctStr}`;
+}
+
+// ── Apply a time-range filter to the net worth chart ──────────────────────────
+function applyRange(rangeKey) {
+  currentRange = rangeKey;
+  const startIdx = getRangeStartIndex(rangeKey, allData.length);
+
+  // Net worth chart — slice net-worth line (trace 0) + growth bar (trace 2)
+  const slicedDates      = chartData.dates.slice(startIdx);
+  const slicedNetWorths  = chartData.net_worths.slice(startIdx);
+  const slicedPctGrowths = pctGrowths.slice(startIdx);
+  Plotly.restyle('nw-chart', {
+    x: [slicedDates, slicedDates],
+    y: [slicedNetWorths, slicedPctGrowths],
+  }, [0, 2]);
+  renderRangeChange(slicedNetWorths);
+
+  // Highlight marker (trace 1) — clear it if the selected month falls outside the window
+  if (selectedIdx != null && selectedIdx < startIdx) {
+    Plotly.restyle('nw-chart', { x: [[]], y: [[]] }, 1);
+  }
+}
+
+function renderRangeButtons() {
+  const el = document.getElementById('range-filters');
+  if (!el) return;
+  el.innerHTML = '';
+  const btns = {};
+  RANGE_ORDER.forEach(key => {
+    const btn = document.createElement('button');
+    btn.textContent = key;
+    const update = () => Object.assign(btn.style, pillStyle(currentRange === key));
+    update();
+    btn.addEventListener('click', () => {
+      applyRange(key);
+      Object.values(btns).forEach(b => b._update());
+    });
+    btn._update = update;
+    btns[key] = btn;
+    el.appendChild(btn);
+  });
+}
+
 renderTypeFilterButtons();
 renderToggleButtons();
+renderRangeButtons();
+applyRange('ALL');
 
 // ── Click handler ─────────────────────────────────────────────────────────────
 document.getElementById('nw-chart').on('plotly_click', function(data) {
   const pt = data.points[0];
   if (pt.curveNumber !== 0) return;
-  updateForMonth(pt.pointNumber);
+  const idx = byDate[pt.x];
+  if (idx == null) return;
+  updateForMonth(idx);
 });
 </script>
 {% endblock %}
