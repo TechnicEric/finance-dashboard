@@ -149,54 +149,138 @@ def build_monthly_snapshots(rng, months):
     return snapshots
 
 
-# (description, amount range, direction, account_key, category_guess, source) — account_key
-# "__skip__" mimics a line the user left unassigned, to exercise that filter too.
-IMPORT_LINE_TEMPLATES = [
-    ("PAYROLL DEPOSIT", (3100, 3400), "credit", "salary", "salary", "llm"),
-    ("WHOLE FOODS MARKET", (60, 140), "debit", "groceries", "groceries", "llm"),
-    ("TRADER JOE'S", (30, 90), "debit", "groceries", "groceries", "text"),
-    ("NETFLIX.COM", (15.49, 15.49), "debit", "subscriptions", "subscriptions", "text"),
-    ("SPOTIFY USA", (10.99, 10.99), "debit", "subscriptions", "subscriptions", "llm"),
-    ("MORTGAGE PAYMENT", (1950, 2050), "debit", "mortgage_payment", "housing", "text"),
-    ("ELECTRIC COMPANY", (70, 160), "debit", "__skip__", "utilities", "llm"),
-    ("AMAZON.COM", (20, 200), "debit", "__skip__", "shopping", "llm"),
+# Each template describes one recurring line-item that can show up on a
+# statement. "account_key" is the accounts-table key its amount rolls up
+# into once applied ("__skip__" mimics a line the user left unassigned, to
+# exercise that filter too — most discretionary spending has no matching
+# account since the seed accounts only track a few expense categories).
+# "desc" may be a list of merchant names to pick from, for variety.
+# "freq" is the probability a given statement includes this line at all;
+# "count" is how many times it repeats when it does (e.g. multiple grocery
+# runs in a month).
+BANK_LINE_TEMPLATES = [
+    dict(desc="PAYROLL DEPOSIT", amount=(3100, 3400), direction="credit",
+         account_key="salary", category="income", freq=1.0, count=(1, 1)),
+    dict(desc="MORTGAGE PAYMENT", amount=(1950, 2050), direction="debit",
+         account_key="mortgage_payment", category="housing", freq=1.0, count=(1, 1)),
+    dict(desc=["WHOLE FOODS MARKET", "TRADER JOE'S", "SAFEWAY", "KROGER"], amount=(25, 140),
+         direction="debit", account_key="groceries", category="groceries", freq=1.0, count=(2, 4)),
+    dict(desc="ONLINE TRANSFER TO SAVINGS", amount=(200, 900), direction="debit",
+         account_key="__skip__", category="transfer", freq=0.6, count=(1, 1)),
+    dict(desc="CREDIT CARD PAYMENT", amount=(400, 1500), direction="debit",
+         account_key="__skip__", category="credit card payment", freq=0.85, count=(1, 1)),
+    dict(desc="SIDE HUSTLE LLC DIRECT DEP", amount=(50, 400), direction="credit",
+         account_key="side_project", category="income", freq=0.5, count=(1, 1)),
+    dict(desc="ATM WITHDRAWAL", amount=(40, 120), direction="debit",
+         account_key="__skip__", category="cash", freq=0.25, count=(1, 1)),
+    dict(desc="INTEREST PAYMENT", amount=(1, 20), direction="credit",
+         account_key="__skip__", category="interest", freq=0.5, count=(1, 1)),
+    dict(desc="VENMO PAYMENT", amount=(15, 150), direction="debit",
+         account_key="__skip__", category="personal", freq=0.3, count=(1, 2)),
+]
+
+CREDIT_CARD_LINE_TEMPLATES = [
+    dict(desc="NETFLIX.COM", amount=(15.49, 15.49), direction="debit",
+         account_key="subscriptions", category="subscriptions", freq=1.0, count=(1, 1)),
+    dict(desc="SPOTIFY USA", amount=(10.99, 10.99), direction="debit",
+         account_key="subscriptions", category="subscriptions", freq=1.0, count=(1, 1)),
+    dict(desc="ICLOUD STORAGE", amount=(2.99, 9.99), direction="debit",
+         account_key="subscriptions", category="subscriptions", freq=0.4, count=(1, 1)),
+    dict(desc=["CHIPOTLE", "STARBUCKS", "SWEETGREEN", "LOCAL DINER"], amount=(8, 30),
+         direction="debit", account_key="__skip__", category="dining", freq=0.9, count=(2, 5)),
+    dict(desc="UBER EATS", amount=(20, 55), direction="debit",
+         account_key="__skip__", category="dining", freq=0.4, count=(1, 2)),
+    dict(desc=["AMAZON.COM", "TARGET", "BEST BUY"], amount=(15, 220), direction="debit",
+         account_key="__skip__", category="shopping", freq=0.8, count=(1, 3)),
+    dict(desc="SHELL OIL", amount=(35, 70), direction="debit",
+         account_key="__skip__", category="gas", freq=0.6, count=(1, 2)),
+    dict(desc="UBER TRIP", amount=(10, 40), direction="debit",
+         account_key="__skip__", category="transport", freq=0.3, count=(1, 2)),
+    dict(desc="PLANET FITNESS", amount=(25, 25), direction="debit",
+         account_key="__skip__", category="fitness", freq=0.7, count=(1, 1)),
+    dict(desc="ELECTRIC COMPANY", amount=(70, 160), direction="debit",
+         account_key="__skip__", category="utilities", freq=1.0, count=(1, 1)),
+    dict(desc="COMCAST XFINITY", amount=(75, 110), direction="debit",
+         account_key="__skip__", category="utilities", freq=0.9, count=(1, 1)),
+    dict(desc="VERIZON WIRELESS", amount=(85, 120), direction="debit",
+         account_key="__skip__", category="utilities", freq=0.9, count=(1, 1)),
+    dict(desc="DELTA AIR LINES", amount=(200, 650), direction="debit",
+         account_key="__skip__", category="travel", freq=0.1, count=(1, 1)),
+    dict(desc="REFUND - AMAZON.COM", amount=(10, 60), direction="credit",
+         account_key="__skip__", category="refund", freq=0.15, count=(1, 1)),
 ]
 
 
-def build_import_snapshots(rng, months, accounts):
-    labels = {a["key"]: a["label"] for a in accounts}
-    now = datetime.now().replace(day=1)
-    dates = [now - relativedelta(months=i) for i in range(min(months, 6))]
-    dates.reverse()
+def random_date_in_month(rng, dt, latest_allowed=None):
+    last_day = monthrange(dt.year, dt.month)[1]
+    if latest_allowed and dt.year == latest_allowed.year and dt.month == latest_allowed.month:
+        last_day = min(last_day, latest_allowed.day)
+    day = rng.randint(1, max(last_day, 1))
+    return f"{dt.year:04d}-{dt.month:02d}-{day:02d}"
 
-    snapshots = []
-    for dt in dates:
-        month_date = month_end_date(dt)
-        lines = []
-        for desc, (lo, hi), direction, account_key, category, source in IMPORT_LINE_TEMPLATES:
+
+def build_statement_lines(rng, templates, dt, labels, source, latest_allowed):
+    lines = []
+    for tmpl in templates:
+        if rng.random() > tmpl["freq"]:
+            continue
+        lo, hi = tmpl["amount"]
+        for _ in range(rng.randint(*tmpl["count"])):
+            desc = rng.choice(tmpl["desc"]) if isinstance(tmpl["desc"], list) else tmpl["desc"]
             amount = round(rng.uniform(lo, hi), 2)
+            direction = tmpl["direction"]
+            account_key = tmpl["account_key"]
             lines.append({
                 "desc": desc,
                 "amount": amount,
                 "raw": ("+" if direction == "credit" else "-") + f"${amount:,.2f}",
                 "account_key": account_key,
                 "account_label": labels.get(account_key),
-                "date": month_date,
+                "date": random_date_in_month(rng, dt, latest_allowed),
                 "direction": direction,
                 "source": source,
-                "category_guess": category,
-                "confidence": "high" if source == "text" else rng.choice(["high", "medium"]),
+                "category_guess": tmpl["category"],
+                "confidence": rng.choices(["high", "medium", "low"], weights=[6, 3, 1])[0] if source == "llm" else None,
             })
+    lines.sort(key=lambda l: l["date"])
+    return lines
+
+
+def build_import_snapshots(rng, months, accounts, statement_months):
+    labels = {a["key"]: a["label"] for a in accounts}
+    now = datetime.now().replace(day=1)
+    today = datetime.now()
+    dates = [now - relativedelta(months=i) for i in range(min(months, statement_months))]
+    dates.reverse()
+
+    snapshots = []
+    for dt in dates:
+        month_date = month_end_date(dt)
+        month_key = month_date[:7]
+
+        bank_source = rng.choices(["llm", "text"], weights=[7, 3])[0]
+        bank_lines = build_statement_lines(rng, BANK_LINE_TEMPLATES, dt, labels, bank_source, today)
         snapshots.append({
             "month_date": month_date,
             "imported_at": datetime.now().isoformat(),
-            "filename": f"statement-{month_date[:7]}.pdf",
-            "lines": lines,
+            "filename": f"statement-{month_key}.pdf",
+            "lines": bank_lines,
         })
+
+        if rng.random() < 0.75:
+            use_csv = rng.random() < 0.4
+            cc_source = "csv" if use_csv else rng.choices(["llm", "text"], weights=[7, 3])[0]
+            cc_lines = build_statement_lines(rng, CREDIT_CARD_LINE_TEMPLATES, dt, labels, cc_source, today)
+            snapshots.append({
+                "month_date": month_date,
+                "imported_at": datetime.now().isoformat(),
+                "filename": f"credit-card-{month_key}.{'csv' if use_csv else 'pdf'}",
+                "lines": cc_lines,
+            })
     return snapshots
 
 
-def generate(months, seed):
+def generate(months, seed, statement_months=18):
     rng = random.Random(seed)
     accounts = build_accounts()
     payload = {
@@ -204,7 +288,7 @@ def generate(months, seed):
         "exported_at": datetime.now().isoformat(),
         "accounts": accounts,
         "monthly_snapshots": build_monthly_snapshots(rng, months),
-        "import_snapshots": build_import_snapshots(rng, months, accounts),
+        "import_snapshots": build_import_snapshots(rng, months, accounts, statement_months),
     }
     err = validate_payload(payload)
     if err:
@@ -217,10 +301,12 @@ def main():
     parser.add_argument("--out", default="mock_data/sample_finances.json", help="Path to write the JSON envelope")
     parser.add_argument("--months", type=int, default=30, help="Number of months of history to generate")
     parser.add_argument("--seed", type=int, default=42, help="RNG seed, for reproducible output")
+    parser.add_argument("--statement-months", type=int, default=18,
+                         help="Number of recent months to generate imported statements/transactions for")
     parser.add_argument("--load-into", help="Also (or instead) materialize a ready-to-use SQLite file at this path")
     args = parser.parse_args()
 
-    payload = generate(args.months, args.seed)
+    payload = generate(args.months, args.seed, args.statement_months)
 
     out_path = Path(args.out)
     out_path.parent.mkdir(parents=True, exist_ok=True)
