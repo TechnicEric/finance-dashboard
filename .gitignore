@@ -27,3 +27,6 @@ data/backups/
 # IDE
 .vscode/
 .idea/
+
+# Local-only docs (personal server details)
+DEPLOYMENT.md
