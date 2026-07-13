@@ -597,7 +597,7 @@ applyRange('ALL');
 document.getElementById('nw-chart').on('plotly_click', function(data) {
   const pt = data.points[0];
   if (pt.curveNumber !== 0) return;
-  const idx = byDate[pt.x];
+  const idx = byDate[pt.x.slice(0, 7)];
   if (idx == null) return;
   updateForMonth(idx);
 });
