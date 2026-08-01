@@ -1,0 +1,418 @@
+{% extends "base.html" %}
+{% block content %}
+
+<div class="stat-grid">
+  <div class="stat" style="border-color: #6366f1;">
+    <div class="label">Current Net Worth</div>
+    <div class="value big accent" id="stat-current-networth">—</div>
+    <div class="hint" id="stat-current-date"></div>
+  </div>
+  <div class="stat">
+    <div class="label">Projected Value</div>
+    <div class="value big accent2" id="stat-projected-value">—</div>
+    <div class="hint" id="stat-projected-date"></div>
+  </div>
+  <div class="stat">
+    <div class="label">Total Contributions</div>
+    <div class="value" id="stat-total-contributions">—</div>
+  </div>
+  <div class="stat">
+    <div class="label">Total Growth</div>
+    <div class="value positive" id="stat-total-growth">—</div>
+  </div>
+  <div class="stat">
+    <div class="label">Goal Reached</div>
+    <div class="value" id="stat-goal-reached">—</div>
+    <div class="hint" id="stat-goal-hint"></div>
+  </div>
+</div>
+
+{% if not has_history %}
+<div class="hint" style="margin-bottom:16px">No historical data yet — the projection starts from $0.</div>
+{% endif %}
+
+<div class="card" id="historical-rates-card" style="display:none">
+  <h2>Historical Return (for reference)</h2>
+  <div class="form-grid">
+    <div class="field">
+      <label>Historical Annual Return %</label>
+      <div class="value" id="hist-annual-value" style="font-size:1.1rem;font-weight:600">—</div>
+    </div>
+    <div class="field">
+      <label>Historical Monthly Return %</label>
+      <div class="value" id="hist-monthly-value" style="font-size:1.1rem;font-weight:600">—</div>
+    </div>
+  </div>
+  <div class="hint" id="hist-rate-range-hint" style="margin-top:8px"></div>
+</div>
+
+<div class="card">
+  <h2>Assumptions</h2>
+  <form onsubmit="return false">
+    <div class="form-grid">
+      <div class="field">
+        <label>Expected Annual Return %</label>
+        <input type="number" id="rate-input" value="7" step="0.1">
+      </div>
+      <div class="field">
+        <label>Expected Monthly Return %</label>
+        <input type="number" id="monthly-rate-input" value="0.565" step="0.05">
+      </div>
+      <div class="field">
+        <label>Monthly Contribution $</label>
+        <input type="number" id="contribution-input" value="0" step="10" min="0">
+      </div>
+      <div class="field">
+        <label>Goal Net Worth $</label>
+        <input type="number" id="goal-input" value="" step="1000" min="0" placeholder="e.g. 1000000">
+      </div>
+      <div class="field">
+        <label>Rate Variance (± % pts, annual)</label>
+        <input type="number" id="variance-input" value="2" step="0.5" min="0">
+      </div>
+    </div>
+  </form>
+  <div class="hint" id="rate-source-hint" style="margin-top:8px"></div>
+</div>
+
+<div class="card">
+  <h2>Projected Net Worth</h2>
+  <div class="chart-container" id="projection-chart"></div>
+  <div id="horizon-filters" style="display:flex;gap:6px;justify-content:center;margin-top:12px"></div>
+</div>
+
+<script>
+const chartData = {{ chart_data | safe }};
+
+function fmt(n) {
+  return n != null ? '$' + Math.round(n).toLocaleString('en-US') : '—';
+}
+
+function pillStyle(on) {
+  return {
+    background: on ? 'var(--accent, #6366f1)' : 'var(--surface, #1e2130)',
+    color: on ? '#fff' : 'var(--muted, #94a3b8)',
+    border: '1px solid ' + (on ? 'var(--accent, #6366f1)' : 'var(--border, #2a2d3a)'),
+    borderRadius: '20px', padding: '3px 12px', fontSize: '0.75rem', fontWeight: '600',
+    cursor: 'pointer', transition: 'all 0.15s', letterSpacing: '0.04em',
+  };
+}
+
+// ── Persist assumptions across page navigations (client-only, localStorage) ───
+const STORAGE_KEY = 'projectedNetWorth.assumptions';
+
+function saveState() {
+  try {
+    localStorage.setItem(STORAGE_KEY, JSON.stringify({
+      rate: document.getElementById('rate-input').value,
+      monthlyRate: document.getElementById('monthly-rate-input').value,
+      contribution: document.getElementById('contribution-input').value,
+      goal: document.getElementById('goal-input').value,
+      variance: document.getElementById('variance-input').value,
+      horizon: currentHorizon,
+    }));
+  } catch (e) { /* localStorage unavailable (e.g. private browsing) — skip persistence */ }
+}
+
+function loadState() {
+  try {
+    const raw = localStorage.getItem(STORAGE_KEY);
+    return raw ? JSON.parse(raw) : null;
+  } catch (e) {
+    return null;
+  }
+}
+
+// ── Starting point for the projection ─────────────────────────────────────────
+const hasHistory = chartData.net_worths.length > 0;
+const startValue = hasHistory ? chartData.net_worths[chartData.net_worths.length - 1] : 0;
+const today = new Date();
+const startDateStr = hasHistory
+  ? chartData.last_date.slice(0, 7)
+  : `${today.getFullYear()}-${String(today.getMonth() + 1).padStart(2, '0')}`;
+
+document.getElementById('stat-current-networth').textContent = fmt(startValue);
+document.getElementById('stat-current-date').textContent = hasHistory ? `as of ${startDateStr}` : '';
+
+// ── Time horizon (5Y / 10Y / 20Y / 30Y) ────────────────────────────────────────
+const HORIZON_ORDER = ['5Y', '10Y', '20Y', '30Y'];
+const HORIZONS = { '5Y': 5, '10Y': 10, '20Y': 20, '30Y': 30 };
+let currentHorizon = '10Y';
+
+// ── Annual ⟷ monthly rate conversion (true compounding, not nominal/12) ────────
+function annualToMonthlyPct(a) { return (Math.pow(1 + (a || 0) / 100, 1 / 12) - 1) * 100; }
+function monthlyToAnnualPct(m) { return (Math.pow(1 + (m || 0) / 100, 12) - 1) * 100; }
+
+// ── Optimistic/pessimistic monthly rates, ± some annual percentage points ──────
+function bandMonthlyRates(annualRatePct, varianceRatePts) {
+  const v = Math.max(varianceRatePts || 0, 0);
+  const optimisticAnnual = annualRatePct + v;
+  const pessimisticAnnual = Math.max(annualRatePct - v, -99.9); // avoid fractional power of <= -100%
+  return {
+    optimisticMonthly: annualToMonthlyPct(optimisticAnnual),
+    pessimisticMonthly: annualToMonthlyPct(pessimisticAnnual),
+  };
+}
+
+// ── Default rate from the user's own historical CAGR, if available ────────────
+function computeHistoricalRate() {
+  if (!hasHistory || chartData.net_worths.length < 2) return null;
+  const startVal = chartData.net_worths[0];
+  const endVal = chartData.net_worths[chartData.net_worths.length - 1];
+  if (startVal <= 0 || endVal <= 0) return null;
+  const [y0, m0] = chartData.dates[0].split('-').map(Number);
+  const [y1, m1] = chartData.dates[chartData.dates.length - 1].split('-').map(Number);
+  const months = (y1 - y0) * 12 + (m1 - m0);
+  if (months <= 0) return null;
+  const monthlyPct = (Math.pow(endVal / startVal, 1 / months) - 1) * 100;
+  return { monthlyPct, months };
+}
+
+// ── Compound projection (month-by-month, iterative) ────────────────────────────
+function computeProjection(monthlyRatePct, monthlyContribution, years, startVal, startDate) {
+  const monthlyRate = (monthlyRatePct || 0) / 100;
+  let value = startVal;
+  let [y, m] = startDate.split('-').map(Number);
+  const labels = [startDate];
+  const values = [value];
+  for (let i = 0; i < years * 12; i++) {
+    value = value * (1 + monthlyRate) + (monthlyContribution || 0);
+    m += 1;
+    if (m > 12) { m = 1; y += 1; }
+    labels.push(`${y}-${String(m).padStart(2, '0')}`);
+    values.push(value);
+  }
+  return { labels, values };
+}
+
+// ── Chart ───────────────────────────────────────────────────────────────────
+Plotly.newPlot('projection-chart', [
+  {
+    x: chartData.dates,
+    y: chartData.net_worths,
+    type: 'scatter',
+    mode: 'lines+markers',
+    fill: 'none',
+    name: 'Historical',
+    line: { color: '#6366f1', width: 2.5 },
+    marker: { color: '#6366f1', size: 5, opacity: 0.7, line: { color: '#0f1117', width: 1 } },
+    hovertemplate: '<b>%{x}</b><br>$%{y:,.0f}<extra></extra>',
+  },
+  {
+    x: [],
+    y: [],
+    type: 'scatter',
+    mode: 'lines+markers',
+    fill: 'none',
+    name: 'Pessimistic',
+    showlegend: false,
+    line: { color: 'rgba(34,211,238,0.35)', width: 1, dash: 'dot' },
+    marker: { color: '#22d3ee', size: 4, opacity: 0.6, line: { color: '#0f1117', width: 1 } },
+    hovertemplate: '<b>%{x}</b><br>Pessimistic: $%{y:,.0f}<extra></extra>',
+  },
+  {
+    x: [],
+    y: [],
+    type: 'scatter',
+    mode: 'lines+markers',
+    fill: 'tonexty',
+    fillcolor: 'rgba(34,211,238,0.12)',
+    name: 'Range',
+    showlegend: true,
+    line: { color: 'rgba(34,211,238,0.35)', width: 1, dash: 'dot' },
+    marker: { color: '#22d3ee', size: 4, opacity: 0.6, line: { color: '#0f1117', width: 1 } },
+    hovertemplate: '<b>%{x}</b><br>Optimistic: $%{y:,.0f}<extra></extra>',
+  },
+  {
+    x: [],
+    y: [],
+    type: 'scatter',
+    mode: 'lines+markers',
+    fill: 'none',
+    name: 'Projected',
+    line: { color: '#22d3ee', width: 2.5, dash: 'dash' },
+    marker: { color: '#22d3ee', size: 5, opacity: 0.8, line: { color: '#0f1117', width: 1 } },
+    hovertemplate: '<b>%{x}</b><br>Projected: $%{y:,.0f}<extra></extra>',
+  },
+], {
+  paper_bgcolor: 'transparent',
+  plot_bgcolor: 'transparent',
+  margin: { t: 16, l: 70, r: 24, b: 48 },
+  dragmode: false,
+  hovermode: 'closest',
+  xaxis: { gridcolor: '#2a2d3a', tickfont: { color: '#94a3b8', size: 11 }, linecolor: '#2a2d3a', fixedrange: true },
+  yaxis: { gridcolor: '#2a2d3a', tickfont: { color: '#94a3b8', size: 11 }, tickprefix: '$', tickformat: ',.0f', fixedrange: true },
+  legend: { font: { color: '#94a3b8', size: 11 }, bgcolor: 'transparent', x: 0, y: 1 },
+  showlegend: true,
+  font: { family: '-apple-system, sans-serif' },
+  shapes: [],
+}, { responsive: true, displayModeBar: false });
+
+// ── Goal net worth: find when the projection crosses a target value ────────────
+const GOAL_SEARCH_CAP_MONTHS = 1200; // 100 years — beyond this we call it unreachable
+
+function findGoalCrossing(monthlyRatePct, monthlyContribution, startVal, startDate, goal) {
+  if (startVal >= goal) return { months: 0, label: startDate };
+  const monthlyRate = (monthlyRatePct || 0) / 100;
+  let value = startVal;
+  let [y, m] = startDate.split('-').map(Number);
+  for (let i = 1; i <= GOAL_SEARCH_CAP_MONTHS; i++) {
+    value = value * (1 + monthlyRate) + (monthlyContribution || 0);
+    m += 1;
+    if (m > 12) { m = 1; y += 1; }
+    if (value >= goal) return { months: i, label: `${y}-${String(m).padStart(2, '0')}` };
+  }
+  return null;
+}
+
+function formatDuration(months) {
+  const y = Math.floor(months / 12);
+  const m = months % 12;
+  if (y === 0) return `${m} mo`;
+  if (m === 0) return `${y} yr`;
+  return `${y} yr ${m} mo`;
+}
+
+// ── Recompute + redraw on input/horizon change ─────────────────────────────────
+function recompute() {
+  const annualRate = parseFloat(document.getElementById('rate-input').value) || 0;
+  const monthlyRate = parseFloat(document.getElementById('monthly-rate-input').value) || 0;
+  const contribution = parseFloat(document.getElementById('contribution-input').value) || 0;
+  const goal = parseFloat(document.getElementById('goal-input').value) || 0;
+  const variance = parseFloat(document.getElementById('variance-input').value) || 0;
+  const years = HORIZONS[currentHorizon];
+
+  const { labels, values } = computeProjection(monthlyRate, contribution, years, startValue, startDateStr);
+
+  const { optimisticMonthly, pessimisticMonthly } = bandMonthlyRates(annualRate, variance);
+  const pessimistic = computeProjection(pessimisticMonthly, contribution, years, startValue, startDateStr);
+  const optimistic = computeProjection(optimisticMonthly, contribution, years, startValue, startDateStr);
+
+  Plotly.restyle('projection-chart', {
+    x: [pessimistic.labels, optimistic.labels, labels],
+    y: [pessimistic.values, optimistic.values, values],
+  }, [1, 2, 3]);
+  Plotly.restyle('projection-chart', { name: [`Range (±${variance}%)`] }, [2]);
+
+  const finalValue = values[values.length - 1];
+  const totalContributions = contribution * years * 12;
+  const totalGrowth = finalValue - startValue - totalContributions;
+
+  document.getElementById('stat-projected-value').textContent = fmt(finalValue);
+  document.getElementById('stat-projected-date').textContent = `in ${years} years (${labels[labels.length - 1]})`;
+  document.getElementById('stat-total-contributions').textContent = fmt(totalContributions);
+  document.getElementById('stat-total-growth').textContent = fmt(totalGrowth);
+
+  saveState();
+
+  const goalReachedEl = document.getElementById('stat-goal-reached');
+  const goalHintEl = document.getElementById('stat-goal-hint');
+  if (!goal) {
+    goalReachedEl.textContent = '—';
+    goalHintEl.textContent = 'Set a goal below';
+    Plotly.relayout('projection-chart', { shapes: [] });
+  } else {
+    const crossing = findGoalCrossing(monthlyRate, contribution, startValue, startDateStr, goal);
+    if (!crossing) {
+      goalReachedEl.textContent = 'Not within 100 yrs';
+      goalHintEl.textContent = `at this rate/contribution, ${fmt(goal)} isn't reached`;
+    } else if (crossing.months === 0) {
+      goalReachedEl.textContent = 'Already reached';
+      goalHintEl.textContent = `current net worth is ${fmt(startValue)}`;
+    } else {
+      goalReachedEl.textContent = crossing.label;
+      goalHintEl.textContent = `in ${formatDuration(crossing.months)}`;
+    }
+    Plotly.relayout('projection-chart', {
+      shapes: [{
+        type: 'line', xref: 'paper', x0: 0, x1: 1, yref: 'y', y0: goal, y1: goal,
+        line: { color: '#f59e0b', width: 1.5, dash: 'dot' },
+      }],
+    });
+  }
+}
+
+// ── Keep the annual/monthly rate fields in sync (true compounding equivalence) ─
+let syncingRate = false;
+
+function onAnnualRateInput() {
+  if (syncingRate) return;
+  syncingRate = true;
+  const a = parseFloat(document.getElementById('rate-input').value);
+  if (!isNaN(a)) {
+    document.getElementById('monthly-rate-input').value = annualToMonthlyPct(a).toFixed(3);
+  }
+  syncingRate = false;
+  recompute();
+}
+
+function onMonthlyRateInput() {
+  if (syncingRate) return;
+  syncingRate = true;
+  const m = parseFloat(document.getElementById('monthly-rate-input').value);
+  if (!isNaN(m)) {
+    document.getElementById('rate-input').value = monthlyToAnnualPct(m).toFixed(2);
+  }
+  syncingRate = false;
+  recompute();
+}
+
+document.getElementById('rate-input').addEventListener('input', onAnnualRateInput);
+document.getElementById('monthly-rate-input').addEventListener('input', onMonthlyRateInput);
+document.getElementById('contribution-input').addEventListener('input', recompute);
+document.getElementById('goal-input').addEventListener('input', recompute);
+document.getElementById('variance-input').addEventListener('input', recompute);
+
+// ── Seed both rate fields from the user's historical return, if we have one ───
+const historicalRate = computeHistoricalRate();
+const defaultMonthlyRate = historicalRate ? historicalRate.monthlyPct : annualToMonthlyPct(7);
+const defaultAnnualRate = monthlyToAnnualPct(defaultMonthlyRate);
+
+// ── Restore assumptions saved from a previous visit, if any ───────────────────
+const savedState = loadState();
+document.getElementById('rate-input').value = (savedState && savedState.rate) || defaultAnnualRate.toFixed(2);
+document.getElementById('monthly-rate-input').value = (savedState && savedState.monthlyRate) || defaultMonthlyRate.toFixed(3);
+document.getElementById('contribution-input').value = (savedState && savedState.contribution) || '0';
+document.getElementById('goal-input').value = (savedState && savedState.goal) || '';
+document.getElementById('variance-input').value = (savedState && savedState.variance) || '2';
+if (savedState && HORIZONS[savedState.horizon]) currentHorizon = savedState.horizon;
+
+document.getElementById('rate-source-hint').textContent = savedState
+  ? 'Restored from your last session — edit the fields above to try other scenarios.'
+  : historicalRate
+  ? 'Prefilled with your historical average return — edit the fields above to try other scenarios.'
+  : 'Defaults to a general 7%/yr assumption — not enough historical data yet to personalize this.';
+
+// ── Historical reference card: fixed values that don't change when inputs are edited ─
+if (historicalRate) {
+  document.getElementById('historical-rates-card').style.display = '';
+  document.getElementById('hist-annual-value').textContent = defaultAnnualRate.toFixed(2) + '%';
+  document.getElementById('hist-monthly-value').textContent = defaultMonthlyRate.toFixed(3) + '%';
+  document.getElementById('hist-rate-range-hint').textContent =
+    `Based on your net worth history from ${chartData.dates[0]} to ${chartData.dates[chartData.dates.length - 1]} (${historicalRate.months} mo of data).`;
+}
+
+function renderHorizonButtons() {
+  const el = document.getElementById('horizon-filters');
+  el.innerHTML = '';
+  const btns = {};
+  HORIZON_ORDER.forEach(key => {
+    const btn = document.createElement('button');
+    btn.textContent = key;
+    const update = () => Object.assign(btn.style, pillStyle(currentHorizon === key));
+    update();
+    btn.addEventListener('click', () => {
+      currentHorizon = key;
+      recompute();
+      Object.values(btns).forEach(b => b._update());
+    });
+    btn._update = update;
+    btns[key] = btn;
+    el.appendChild(btn);
+  });
+}
+
+renderHorizonButtons();
+recompute();
+</script>
+{% endblock %}

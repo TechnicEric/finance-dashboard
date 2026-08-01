@@ -212,6 +212,7 @@
   <nav>
     <span class="brand">Finance</span>
     <a href="/" {% if request.path == '/' %}class="active"{% endif %}>Dashboard</a>
+    <a href="/projected" {% if request.path == '/projected' %}class="active"{% endif %}>Projected</a>
     <a href="/entry" {% if request.path == '/entry' %}class="active"{% endif %}>Add Month</a>
     <a href="/transactions" {% if request.path == '/transactions' %}class="active"{% endif %}>Transactions</a>
     <a href="/accounts" {% if request.path == '/accounts' %}class="active"{% endif %}>Accounts</a>

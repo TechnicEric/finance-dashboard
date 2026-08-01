@@ -186,6 +186,17 @@ def index():
     )
 
 
+@app.route("/projected")
+def projected():
+    rows = all_snapshots()
+    dates = [r["date"][:7] for r in rows]
+    net_worths = [r["net_worth"] for r in rows]
+    last_date = rows[-1]["date"] if rows else None
+
+    chart_data = json.dumps({"dates": dates, "net_worths": net_worths, "last_date": last_date})
+    return render_template("projected.html", chart_data=chart_data, has_history=bool(rows))
+
+
 @app.route("/entry", methods=["GET", "POST"])
 def entry():
     active_accounts = get_active_accounts()
