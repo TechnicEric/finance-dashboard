@@ -60,10 +60,27 @@
     </div>
     <div>
       <div style="font-size:0.8rem;color:#94a3b8;text-transform:uppercase;letter-spacing:0.08em;margin-bottom:8px">% of Total Assets Over Time</div>
+      <div id="allocation-toggles" style="display:flex;flex-wrap:wrap;gap:6px;margin-bottom:10px"></div>
       <div class="chart-container" id="allocation-trend-chart"></div>
     </div>
   </div>
 </div>
+
+{% if all_liabilities %}
+<div class="card">
+  <h2 id="liability-breakdown-heading">Liability Breakdown — {{ latest.date[:7] if latest.date else "—" }}</h2>
+  <div class="chart-grid-2col">
+    <div>
+      <div class="chart-container" id="liability-breakdown-chart"></div>
+    </div>
+    <div>
+      <div style="font-size:0.8rem;color:#94a3b8;text-transform:uppercase;letter-spacing:0.08em;margin-bottom:8px">% of Total Liabilities Over Time</div>
+      <div id="liability-allocation-toggles" style="display:flex;flex-wrap:wrap;gap:6px;margin-bottom:10px"></div>
+      <div class="chart-container" id="liability-allocation-trend-chart"></div>
+    </div>
+  </div>
+</div>
+{% endif %}
 
 <div class="card">
   <h2>Account Balances Over Time</h2>
@@ -215,53 +232,92 @@ function buildBreakdown(snap, accountList) {
   return { labels, values, colors };
 }
 
+function renderBreakdownDonut(containerId, snap, accountList, isUpdate) {
+  const { labels, values, colors } = buildBreakdown(snap, accountList);
+  const trace = [{
+    labels, values,
+    type: 'pie', hole: 0.52,
+    marker: { colors },
+    textinfo: 'label+percent',
+    textfont: { color: '#e2e8f0', size: 12 },
+    hovertemplate: '<b>%{label}</b><br>$%{value:,.0f}<br>%{percent}<extra></extra>',
+  }];
+  const layout = {
+    paper_bgcolor: 'transparent',
+    plot_bgcolor: 'transparent',
+    margin: { t: IS_MOBILE ? 4 : 16, l: IS_MOBILE ? 4 : 16, r: IS_MOBILE ? 4 : 16, b: IS_MOBILE ? 4 : 16 },
+    showlegend: false,
+    font: { family: '-apple-system, sans-serif' },
+    height: 320,
+  };
+  if (isUpdate) {
+    Plotly.react(containerId, trace, layout);
+  } else {
+    Plotly.newPlot(containerId, trace, layout, { responsive: true, displayModeBar: false });
+  }
+}
+
 const initSnap = allData.length ? allData[allData.length - 1] : {};
-const { labels: iL, values: iV, colors: iC } = buildBreakdown(initSnap, ALL_ASSETS);
+renderBreakdownDonut('breakdown-chart', initSnap, ALL_ASSETS, false);
+if (ALL_LIABILITIES.length) renderBreakdownDonut('liability-breakdown-chart', initSnap, ALL_LIABILITIES, false);
 
-Plotly.newPlot('breakdown-chart', [{
-  labels: iL, values: iV,
-  type: 'pie', hole: 0.52,
-  marker: { colors: iC },
-  textinfo: 'label+percent',
-  textfont: { color: '#e2e8f0', size: 12 },
-  hovertemplate: '<b>%{label}</b><br>$%{value:,.0f}<br>%{percent}<extra></extra>',
-}], {
-  paper_bgcolor: 'transparent',
-  plot_bgcolor: 'transparent',
-  margin: { t: IS_MOBILE ? 4 : 16, l: IS_MOBILE ? 4 : 16, r: IS_MOBILE ? 4 : 16, b: IS_MOBILE ? 4 : 16 },
-  showlegend: false,
-  font: { family: '-apple-system, sans-serif' },
-  height: 320,
-}, { responsive: true, displayModeBar: false });
+// ── Allocation trend (% of total per account over time) + pill-style legend toggles ──
+function renderAllocationTrend(containerId, togglesId, accountList) {
+  const allocationDates = allData.map(s => s.date.substring(0, 7));
+  const allocationTraces = accountList.map(a => ({
+    x: allocationDates,
+    y: allData.map(s => {
+      const val = s[a.key];
+      const total = accountList.reduce((sum, ac) => sum + (s[ac.key] || 0), 0);
+      if (!total || total <= 0 || val == null || val <= 0) return null;
+      return (val / total) * 100;
+    }),
+    name: a.label,
+    type: 'scatter',
+    mode: 'lines',
+    line: { color: a.color, width: 2 },
+    connectgaps: false,
+    hovertemplate: '<b>%{x}</b><br>' + a.label + ': %{y:.1f}%<extra></extra>',
+  }));
 
-// ── Allocation trend (% of total assets per asset over time) ─────────────────
-const allocationDates = allData.map(s => s.date.substring(0, 7));
-const allocationTraces = ALL_ASSETS.map(a => ({
-  x: allocationDates,
-  y: allData.map(s => {
-    const val = s[a.key];
-    const totalAssets = ALL_ASSETS.reduce((sum, ac) => sum + (s[ac.key] || 0), 0);
-    if (!totalAssets || totalAssets <= 0 || val == null || val <= 0) return null;
-    return (val / totalAssets) * 100;
-  }),
-  name: a.label,
-  type: 'scatter',
-  mode: 'lines',
-  line: { color: a.color, width: 2 },
-  connectgaps: false,
-  hovertemplate: '<b>%{x}</b><br>' + a.label + ': %{y:.1f}%<extra></extra>',
-}));
+  Plotly.newPlot(containerId, allocationTraces, {
+    paper_bgcolor: 'transparent',
+    plot_bgcolor: 'transparent',
+    margin: { t: 8, l: IS_MOBILE ? 8 : 52, r: 16, b: 48 },
+    xaxis: { gridcolor: '#2a2d3a', tickfont: { color: '#94a3b8', size: 11 }, linecolor: '#2a2d3a' },
+    yaxis: { gridcolor: '#2a2d3a', tickfont: { color: '#94a3b8', size: 11 }, ticksuffix: '%', tickformat: '.0f', rangemode: 'tozero', automargin: true },
+    showlegend: false,
+    font: { family: '-apple-system, sans-serif' },
+    height: 320,
+  }, { responsive: true, displayModeBar: false });
 
-Plotly.newPlot('allocation-trend-chart', allocationTraces, {
-  paper_bgcolor: 'transparent',
-  plot_bgcolor: 'transparent',
-  margin: { t: 8, l: IS_MOBILE ? 8 : 52, r: 16, b: 48 },
-  xaxis: { gridcolor: '#2a2d3a', tickfont: { color: '#94a3b8', size: 11 }, linecolor: '#2a2d3a' },
-  yaxis: { gridcolor: '#2a2d3a', tickfont: { color: '#94a3b8', size: 11 }, ticksuffix: '%', tickformat: '.0f', rangemode: 'tozero', automargin: true },
-  legend: { font: { color: '#94a3b8', size: 11 }, bgcolor: 'rgba(15,17,23,0.7)', orientation: 'h', x: 0, y: 1, xanchor: 'left', yanchor: 'top' },
-  font: { family: '-apple-system, sans-serif' },
-  height: 320,
-}, { responsive: true, displayModeBar: false });
+  const btnStates = {};
+  accountList.forEach(a => { btnStates[a.key] = true; });
+
+  const togglesEl = document.getElementById(togglesId);
+  togglesEl.innerHTML = '';
+  accountList.forEach((a, idx) => {
+    const btn = document.createElement('button');
+    btn.textContent = a.label;
+    Object.assign(btn.style, {
+      background: a.color,
+      color: '#fff',
+      border: '2px solid ' + a.color,
+      borderRadius: '6px', padding: '4px 12px', fontSize: '0.78rem', fontWeight: '600',
+      cursor: 'pointer', transition: 'opacity 0.15s',
+      opacity: btnStates[a.key] ? '1' : '0.35',
+    });
+    btn.addEventListener('click', () => {
+      btnStates[a.key] = !btnStates[a.key];
+      btn.style.opacity = btnStates[a.key] ? '1' : '0.35';
+      Plotly.restyle(containerId, { visible: [btnStates[a.key] ? true : 'legendonly'] }, [idx]);
+    });
+    togglesEl.appendChild(btn);
+  });
+}
+
+renderAllocationTrend('allocation-trend-chart', 'allocation-toggles', ALL_ASSETS);
+if (ALL_LIABILITIES.length) renderAllocationTrend('liability-allocation-trend-chart', 'liability-allocation-toggles', ALL_LIABILITIES);
 
 // ── Update all panels for a selected month ───────────────────────────────────
 function updateForMonth(idx) {
@@ -301,19 +357,12 @@ function updateForMonth(idx) {
   document.getElementById('breakdown-heading').textContent = 'Account Breakdown — ' + dateLabel;
 
   // Donut — assets only (liabilities reduce net worth, not components of it)
-  const { labels, values, colors } = buildBreakdown(snap, ALL_ASSETS);
-  Plotly.react('breakdown-chart', [{
-    labels, values,
-    type: 'pie', hole: 0.52,
-    marker: { colors },
-    textinfo: 'label+percent',
-    textfont: { color: '#e2e8f0', size: 12 },
-    hovertemplate: '<b>%{label}</b><br>$%{value:,.0f}<br>%{percent}<extra></extra>',
-  }], {
-    paper_bgcolor: 'transparent', plot_bgcolor: 'transparent',
-    margin: { t: IS_MOBILE ? 4 : 16, l: IS_MOBILE ? 4 : 16, r: IS_MOBILE ? 4 : 16, b: IS_MOBILE ? 4 : 16 },
-    showlegend: false, font: { family: '-apple-system, sans-serif' }, height: 320,
-  });
+  renderBreakdownDonut('breakdown-chart', snap, ALL_ASSETS, true);
+
+  if (ALL_LIABILITIES.length) {
+    document.getElementById('liability-breakdown-heading').textContent = 'Liability Breakdown — ' + dateLabel;
+    renderBreakdownDonut('liability-breakdown-chart', snap, ALL_LIABILITIES, true);
+  }
 
   // Highlight marker on line chart
   Plotly.restyle('nw-chart', { x: [[dateLabel]], y: [[snap.net_worth]] }, 1);
