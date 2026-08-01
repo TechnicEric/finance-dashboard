@@ -19,6 +19,14 @@ home server that only you can reach.
 - **Net worth dashboard** — net worth over time, asset/liability breakdown, allocation
   trend, and per-account trend charts (Plotly), with time-range filtering and
   click-to-inspect snapshot markers.
+- **Projected net worth** — a compound-interest-style calculator that overlays a future
+  projection on top of your real net worth history, with a 5Y/10Y/20Y/30Y horizon picker.
+  Expected annual and monthly return % (kept in sync via true compounding, not a nominal
+  `/12` approximation) default to your own historical CAGR when there's enough data to
+  compute one. Also supports a monthly contribution amount, a goal net worth with a
+  "when will I reach it" estimate, and an adjustable optimistic/pessimistic range band
+  (± percentage points on the annual rate). Assumptions persist across page visits via
+  `localStorage` — nothing is written to the database, since this is a pure what-if tool.
 - **Account management** — create, rename, activate/deactivate, and delete accounts,
   each tagged as `asset`, `liability`, `income`, `expense`, or `miscellaneous`.
 - **Monthly entry** — a form for entering each account's balance for a month, with
@@ -59,6 +67,7 @@ A small Flask monolith — no build step, no SPA framework:
 | Route | Purpose |
 |---|---|
 | `GET /` | Dashboard: net worth chart, breakdown, allocation trend, account trends |
+| `GET /projected` | Projected net worth: compound-interest calculator overlaid on historical data |
 | `GET/POST /entry` | Monthly balance entry form |
 | `GET /accounts` | Account list/management page |
 | `POST /accounts/add` | Create an account |
@@ -140,7 +149,7 @@ db_backup.py             Schema DDL + JSON export/import/validate/restore logic
 pdf_parser.py             Heuristic PDF statement parsing
 csv_parser.py             CSV statement parsing (bank column-alias detection)
 llm_parser.py             Optional Claude-assisted statement parsing
-templates/                Jinja2 templates (base.html, index.html, entry.html, accounts.html, transactions.html)
+templates/                Jinja2 templates (base.html, index.html, projected.html, entry.html, accounts.html, transactions.html)
 static/                   Static assets (charts are loaded via CDN, so this is mostly empty)
 scripts/
   generate_mock_data.py   Generates a reproducible fake dataset

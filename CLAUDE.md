@@ -75,4 +75,9 @@ conversation and code.
   `llm_parser.py`
 - Change dashboard charts → `templates/index.html` (Plotly calls) + `/api/month-data`
   in `app.py`
+- Change the net worth projection calculator → `templates/projected.html`. All
+  projection math (compounding, historical CAGR, goal search, optimistic/pessimistic
+  bands) and assumption persistence (`localStorage`, not the DB) live client-side in
+  that template's inline `<script>`; the `/projected` route in `app.py` only supplies
+  the historical `chart_data`.
 - Generate test/demo data → `scripts/generate_mock_data.py`
