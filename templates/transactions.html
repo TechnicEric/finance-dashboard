@@ -9,9 +9,21 @@
       <input id="tx-search" type="text" placeholder="Description or category…"
              style="width:100%;background:var(--bg);border:1px solid var(--border);border-radius:8px;padding:10px 14px;color:var(--text);font-size:0.9rem;outline:none">
     </div>
-    <div style="min-width:180px">
+    <div style="min-width:220px;position:relative">
       <label style="display:block;font-size:0.8rem;color:var(--muted);margin-bottom:6px;text-transform:uppercase;letter-spacing:0.05em">Account</label>
-      <select id="tx-account" style="width:100%;background:var(--bg);border:1px solid var(--border);border-radius:8px;padding:10px 14px;color:var(--text);font-size:0.9rem;outline:none"></select>
+      <button id="tx-account-btn" type="button"
+              style="width:100%;text-align:left;background:var(--bg);border:1px solid var(--border);border-radius:8px;padding:10px 14px;color:var(--text);font-size:0.9rem;outline:none;cursor:pointer;display:flex;justify-content:space-between;align-items:center;gap:8px">
+        <span id="tx-account-btn-label">All accounts</span>
+        <span style="color:var(--muted);font-size:0.7rem">▼</span>
+      </button>
+      <div id="tx-account-panel"
+           style="display:none;position:absolute;z-index:20;top:100%;left:0;margin-top:4px;background:var(--surface, var(--bg));border:1px solid var(--border);border-radius:8px;padding:10px;max-height:320px;overflow-y:auto;width:260px;box-shadow:0 8px 24px rgba(0,0,0,0.35)">
+        <div style="display:flex;justify-content:space-between;margin-bottom:8px;font-size:0.8rem">
+          <a href="#" id="tx-account-select-all" style="color:var(--accent);text-decoration:none">Select all</a>
+          <a href="#" id="tx-account-clear" style="color:var(--muted);text-decoration:none">Clear</a>
+        </div>
+        <div id="tx-account-groups"></div>
+      </div>
     </div>
     <div style="min-width:130px">
       <label style="display:block;font-size:0.8rem;color:var(--muted);margin-bottom:6px;text-transform:uppercase;letter-spacing:0.05em">From</label>
@@ -99,15 +111,70 @@ function accountCell(t) {
 }
 
 // ── Populate filter dropdowns ─────────────────────────────────────────────
-const acctSelect = document.getElementById('tx-account');
-acctSelect.appendChild(new Option('All accounts', ''));
+// Account filter is a checkbox dropdown so multiple accounts can be selected
+// at once. An empty selectedAccounts set means "no filter" (all accounts).
+const selectedAccounts = new Set();
+const acctBtn = document.getElementById('tx-account-btn');
+const acctBtnLabel = document.getElementById('tx-account-btn-label');
+const acctPanel = document.getElementById('tx-account-panel');
+const acctGroups = document.getElementById('tx-account-groups');
+
+function updateAcctButtonLabel() {
+  if (selectedAccounts.size === 0) acctBtnLabel.textContent = 'All accounts';
+  else if (selectedAccounts.size === 1) acctBtnLabel.textContent = ACCOUNT_LABELS[[...selectedAccounts][0]] || [...selectedAccounts][0];
+  else acctBtnLabel.textContent = selectedAccounts.size + ' accounts selected';
+}
+
 TYPE_GROUPS.forEach(([type, label]) => {
   const accts = ALL_ACCOUNTS.filter(a => a.account_type === type);
   if (!accts.length) return;
-  const grp = document.createElement('optgroup');
-  grp.label = label;
-  accts.forEach(a => grp.appendChild(new Option(a.label, a.key)));
-  acctSelect.appendChild(grp);
+  const grpLabel = document.createElement('div');
+  grpLabel.textContent = label;
+  grpLabel.style.cssText = 'font-size:0.7rem;color:var(--muted);text-transform:uppercase;letter-spacing:0.05em;margin:10px 0 4px';
+  acctGroups.appendChild(grpLabel);
+  accts.forEach(a => {
+    const row = document.createElement('label');
+    row.style.cssText = 'display:flex;align-items:center;gap:8px;padding:4px 2px;cursor:pointer;font-size:0.9rem;color:var(--text)';
+    const cb = document.createElement('input');
+    cb.type = 'checkbox';
+    cb.value = a.key;
+    cb.style.cssText = 'width:15px;height:15px;cursor:pointer;flex-shrink:0';
+    if (type === 'expense') { cb.checked = true; selectedAccounts.add(a.key); }
+    cb.addEventListener('change', () => {
+      if (cb.checked) selectedAccounts.add(a.key);
+      else selectedAccounts.delete(a.key);
+      updateAcctButtonLabel();
+      render();
+    });
+    const swatch = document.createElement('span');
+    swatch.style.cssText = `width:8px;height:8px;border-radius:50%;background:${a.color || '#94a3b8'};display:inline-block;flex-shrink:0`;
+    const text = document.createElement('span');
+    text.textContent = a.label;
+    row.append(cb, swatch, text);
+    acctGroups.appendChild(row);
+  });
+});
+updateAcctButtonLabel();
+
+acctBtn.addEventListener('click', (e) => {
+  e.stopPropagation();
+  acctPanel.style.display = acctPanel.style.display === 'none' ? 'block' : 'none';
+});
+document.addEventListener('click', (e) => {
+  if (!acctPanel.contains(e.target) && e.target !== acctBtn) acctPanel.style.display = 'none';
+});
+document.getElementById('tx-account-select-all').addEventListener('click', (e) => {
+  e.preventDefault();
+  acctGroups.querySelectorAll('input[type=checkbox]').forEach(cb => { cb.checked = true; selectedAccounts.add(cb.value); });
+  updateAcctButtonLabel();
+  render();
+});
+document.getElementById('tx-account-clear').addEventListener('click', (e) => {
+  e.preventDefault();
+  acctGroups.querySelectorAll('input[type=checkbox]').forEach(cb => { cb.checked = false; });
+  selectedAccounts.clear();
+  updateAcctButtonLabel();
+  render();
 });
 
 const months = Array.from(new Set(TRANSACTIONS.map(t => t.month))).sort();
@@ -123,14 +190,13 @@ let sortDir = 'desc';
 
 function getFiltered() {
   const q = document.getElementById('tx-search').value.trim().toLowerCase();
-  const acctFilter = acctSelect.value;
   const includeSkipped = document.getElementById('tx-include-skipped').checked;
   const fromMonth = fromSelect.value;
   const toMonth = toSelect.value;
 
   let rows = TRANSACTIONS.filter(t => {
     if (!includeSkipped && t.skipped) return false;
-    if (acctFilter && t.account_key !== acctFilter) return false;
+    if (selectedAccounts.size && !selectedAccounts.has(t.account_key)) return false;
     if (fromMonth && t.month < fromMonth) return false;
     if (toMonth && t.month > toMonth) return false;
     if (q) {
@@ -246,7 +312,7 @@ document.querySelectorAll('th[data-sort]').forEach(th => {
   });
 });
 
-['tx-search', 'tx-account', 'tx-from', 'tx-to', 'tx-include-skipped'].forEach(id => {
+['tx-search', 'tx-from', 'tx-to', 'tx-include-skipped'].forEach(id => {
   document.getElementById(id).addEventListener('input', render);
 });
 
