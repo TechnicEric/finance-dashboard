@@ -43,7 +43,7 @@
 <div class="card">
   <h2>Summary</h2>
   <div id="tx-summary" style="font-size:0.95rem;color:var(--text);margin-bottom:16px"></div>
-  <div style="display:grid;grid-template-columns:1fr 1fr;gap:24px;align-items:start">
+  <div class="chart-grid-2col">
     <div>
       <div style="font-size:0.8rem;color:#94a3b8;text-transform:uppercase;letter-spacing:0.08em;margin-bottom:8px">By Account</div>
       <div class="chart-container" id="tx-chart" style="min-height:60px"></div>
@@ -91,6 +91,10 @@ function fmtAmount(t) {
   const amt  = Math.abs(t.amount);
   const sign = t.direction === 'debit' ? '-' : t.direction === 'credit' ? '+' : '';
   return sign + '$' + amt.toLocaleString('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 2 });
+}
+
+function truncateLabel(s, n) {
+  return s && s.length > n ? s.slice(0, n - 1) + '…' : s;
 }
 
 function sourceBadge(source) {
@@ -233,7 +237,10 @@ function render() {
   const keys = Object.keys(sums).sort((a, b) => sums[a] - sums[b]);
   Plotly.react('tx-chart', [{
     x: keys.map(k => sums[k]),
-    y: keys.map(k => ACCOUNT_LABELS[k] || k),
+    y: keys.map(k => {
+      const label = ACCOUNT_LABELS[k] || k;
+      return IS_MOBILE ? truncateLabel(label, 12) : label;
+    }),
     type: 'bar',
     orientation: 'h',
     marker: { color: keys.map(k => ACCOUNT_COLORS[k] || '#94a3b8') },
@@ -241,9 +248,9 @@ function render() {
   }], {
     paper_bgcolor: 'transparent',
     plot_bgcolor: 'transparent',
-    margin: { t: 8, l: 140, r: 24, b: 40 },
-    xaxis: { gridcolor: '#2a2d3a', tickfont: { color: '#94a3b8', size: 11 }, tickprefix: '$', tickformat: ',.0f' },
-    yaxis: { tickfont: { color: '#94a3b8', size: 11 } },
+    margin: { t: 8, l: IS_MOBILE ? 8 : 140, r: IS_MOBILE ? 8 : 24, b: 40 },
+    xaxis: { gridcolor: '#2a2d3a', tickfont: { color: '#94a3b8', size: 11 }, tickprefix: '$', tickformat: IS_MOBILE ? '.2s' : ',.0f', automargin: true },
+    yaxis: { tickfont: { color: '#94a3b8', size: 11 }, automargin: true },
     font: { family: '-apple-system, sans-serif' },
     height: Math.max(80, keys.length * 32 + 40),
   }, { responsive: true, displayModeBar: false });
@@ -261,9 +268,9 @@ function render() {
   }], {
     paper_bgcolor: 'transparent',
     plot_bgcolor: 'transparent',
-    margin: { t: 8, l: 60, r: 16, b: 40 },
+    margin: { t: 8, l: IS_MOBILE ? 8 : 60, r: 16, b: 40 },
     xaxis: { gridcolor: '#2a2d3a', tickfont: { color: '#94a3b8', size: 11 }, linecolor: '#2a2d3a' },
-    yaxis: { gridcolor: '#2a2d3a', tickfont: { color: '#94a3b8', size: 11 }, tickprefix: '$', tickformat: ',.0f' },
+    yaxis: { gridcolor: '#2a2d3a', tickfont: { color: '#94a3b8', size: 11 }, tickprefix: '$', tickformat: IS_MOBILE ? '.2s' : ',.0f', automargin: true },
     font: { family: '-apple-system, sans-serif' },
     height: Math.max(80, keys.length * 32 + 40),
   }, { responsive: true, displayModeBar: false });

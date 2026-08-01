@@ -237,11 +237,11 @@ Plotly.newPlot('projection-chart', [
 ], {
   paper_bgcolor: 'transparent',
   plot_bgcolor: 'transparent',
-  margin: { t: 16, l: 70, r: 24, b: 48 },
+  margin: { t: 16, l: IS_MOBILE ? 8 : 70, r: IS_MOBILE ? 8 : 24, b: 48 },
   dragmode: false,
   hovermode: 'closest',
   xaxis: { gridcolor: '#2a2d3a', tickfont: { color: '#94a3b8', size: 11 }, linecolor: '#2a2d3a', fixedrange: true },
-  yaxis: { gridcolor: '#2a2d3a', tickfont: { color: '#94a3b8', size: 11 }, tickprefix: '$', tickformat: ',.0f', fixedrange: true },
+  yaxis: { gridcolor: '#2a2d3a', tickfont: { color: '#94a3b8', size: 11 }, tickprefix: '$', tickformat: IS_MOBILE ? '.2s' : ',.0f', fixedrange: true, automargin: true },
   legend: { font: { color: '#94a3b8', size: 11 }, bgcolor: 'transparent', x: 0, y: 1 },
   showlegend: true,
   font: { family: '-apple-system, sans-serif' },

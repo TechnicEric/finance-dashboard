@@ -133,6 +133,7 @@
   <h2>Asset Accounts</h2>
   <p class="hint" style="margin-bottom:16px">Things you own that hold value (bank accounts, investments, property, etc.).</p>
 
+  <div style="overflow-x:auto">
   <table class="accounts-table">
     <thead>
       <tr>
@@ -179,6 +180,7 @@
       {% endfor %}
     </tbody>
   </table>
+  </div>
 </div>
 
 <div class="card">
@@ -186,6 +188,7 @@
   <p class="hint" style="margin-bottom:16px">Money you owe (credit cards, loans, mortgages, etc.).</p>
 
   {% if liability_accounts %}
+  <div style="overflow-x:auto">
   <table class="accounts-table">
     <thead>
       <tr>
@@ -232,6 +235,7 @@
       {% endfor %}
     </tbody>
   </table>
+  </div>
   {% else %}
   <p class="hint">No debt accounts yet. Add one below.</p>
   {% endif %}
@@ -242,6 +246,7 @@
   <p class="hint" style="margin-bottom:16px">Income sources tracked each month (salary, freelance, rental, etc.)</p>
 
   {% if income_accounts %}
+  <div style="overflow-x:auto">
   <table class="accounts-table">
     <thead>
       <tr>
@@ -288,6 +293,7 @@
       {% endfor %}
     </tbody>
   </table>
+  </div>
   {% else %}
   <p class="hint">No income accounts yet. Add one below.</p>
   {% endif %}
@@ -298,6 +304,7 @@
   <p class="hint" style="margin-bottom:16px">Monthly recurring costs (rent, subscriptions, etc.)</p>
 
   {% if expense_accounts %}
+  <div style="overflow-x:auto">
   <table class="accounts-table">
     <thead>
       <tr>
@@ -344,6 +351,7 @@
       {% endfor %}
     </tbody>
   </table>
+  </div>
   {% else %}
   <p class="hint">No expense accounts yet. Add one below.</p>
   {% endif %}
@@ -354,6 +362,7 @@
   <p class="hint" style="margin-bottom:16px">Anything that doesn't fit neatly into the other categories.</p>
 
   {% if miscellaneous_accounts %}
+  <div style="overflow-x:auto">
   <table class="accounts-table">
     <thead>
       <tr>
@@ -400,6 +409,7 @@
       {% endfor %}
     </tbody>
   </table>
+  </div>
   {% else %}
   <p class="hint">No miscellaneous accounts yet. Add one below.</p>
   {% endif %}

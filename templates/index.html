@@ -54,7 +54,7 @@
 
 <div class="card">
   <h2 id="breakdown-heading">Account Breakdown — {{ latest.date[:7] if latest.date else "—" }}</h2>
-  <div style="display:grid;grid-template-columns:1fr 1fr;gap:24px;align-items:start">
+  <div class="chart-grid-2col">
     <div>
       <div class="chart-container" id="breakdown-chart"></div>
     </div>
@@ -180,11 +180,11 @@ Plotly.newPlot('nw-chart', [
 ], {
   paper_bgcolor: 'transparent',
   plot_bgcolor: 'transparent',
-  margin: { t: 16, l: 70, r: 60, b: 48 },
+  margin: { t: 16, l: IS_MOBILE ? 8 : 70, r: IS_MOBILE ? 8 : 60, b: 48 },
   dragmode: false,
   hoverlabel: { bgcolor: '#1a1d27', bordercolor: '#2a2d3a', font: { color: '#e2e8f0', size: 12 } },
   xaxis: { gridcolor: '#2a2d3a', tickfont: { color: '#94a3b8', size: 11 }, linecolor: '#2a2d3a', fixedrange: true },
-  yaxis: { gridcolor: '#2a2d3a', tickfont: { color: '#94a3b8', size: 11 }, tickprefix: '$', tickformat: ',.0f', fixedrange: true },
+  yaxis: { gridcolor: '#2a2d3a', tickfont: { color: '#94a3b8', size: 11 }, tickprefix: '$', tickformat: IS_MOBILE ? '.2s' : ',.0f', fixedrange: true, automargin: true },
   yaxis2: {
     tickfont: { color: '#94a3b8', size: 11 },
     ticksuffix: '%',
@@ -196,8 +196,9 @@ Plotly.newPlot('nw-chart', [
     zerolinecolor: '#3f4254',
     zerolinewidth: 1,
     fixedrange: true,
+    automargin: true,
   },
-  legend: { font: { color: '#94a3b8', size: 11 }, bgcolor: 'transparent', x: 0, y: 1 },
+  legend: { font: { color: '#94a3b8', size: 11 }, bgcolor: 'rgba(15,17,23,0.7)', orientation: 'h', x: 0, y: 1, xanchor: 'left', yanchor: 'top' },
   showlegend: true,
   font: { family: '-apple-system, sans-serif' },
 }, { responsive: true, displayModeBar: false });
@@ -227,7 +228,7 @@ Plotly.newPlot('breakdown-chart', [{
 }], {
   paper_bgcolor: 'transparent',
   plot_bgcolor: 'transparent',
-  margin: { t: 16, l: 16, r: 16, b: 16 },
+  margin: { t: IS_MOBILE ? 4 : 16, l: IS_MOBILE ? 4 : 16, r: IS_MOBILE ? 4 : 16, b: IS_MOBILE ? 4 : 16 },
   showlegend: false,
   font: { family: '-apple-system, sans-serif' },
   height: 320,
@@ -254,10 +255,10 @@ const allocationTraces = ALL_ASSETS.map(a => ({
 Plotly.newPlot('allocation-trend-chart', allocationTraces, {
   paper_bgcolor: 'transparent',
   plot_bgcolor: 'transparent',
-  margin: { t: 8, l: 52, r: 16, b: 48 },
+  margin: { t: 8, l: IS_MOBILE ? 8 : 52, r: 16, b: 48 },
   xaxis: { gridcolor: '#2a2d3a', tickfont: { color: '#94a3b8', size: 11 }, linecolor: '#2a2d3a' },
-  yaxis: { gridcolor: '#2a2d3a', tickfont: { color: '#94a3b8', size: 11 }, ticksuffix: '%', tickformat: '.0f', rangemode: 'tozero' },
-  legend: { font: { color: '#94a3b8', size: 11 }, bgcolor: 'transparent' },
+  yaxis: { gridcolor: '#2a2d3a', tickfont: { color: '#94a3b8', size: 11 }, ticksuffix: '%', tickformat: '.0f', rangemode: 'tozero', automargin: true },
+  legend: { font: { color: '#94a3b8', size: 11 }, bgcolor: 'rgba(15,17,23,0.7)', orientation: 'h', x: 0, y: 1, xanchor: 'left', yanchor: 'top' },
   font: { family: '-apple-system, sans-serif' },
   height: 320,
 }, { responsive: true, displayModeBar: false });
@@ -310,7 +311,7 @@ function updateForMonth(idx) {
     hovertemplate: '<b>%{label}</b><br>$%{value:,.0f}<br>%{percent}<extra></extra>',
   }], {
     paper_bgcolor: 'transparent', plot_bgcolor: 'transparent',
-    margin: { t: 16, l: 16, r: 16, b: 16 },
+    margin: { t: IS_MOBILE ? 4 : 16, l: IS_MOBILE ? 4 : 16, r: IS_MOBILE ? 4 : 16, b: IS_MOBILE ? 4 : 16 },
     showlegend: false, font: { family: '-apple-system, sans-serif' }, height: 320,
   });
 
@@ -356,10 +357,10 @@ const allTrendsTraces = [...trendsTraces, cashFlowTrace];
 Plotly.newPlot('trends-chart', allTrendsTraces, {
   paper_bgcolor: 'transparent',
   plot_bgcolor: 'transparent',
-  margin: { t: 8, l: 70, r: 16, b: 48 },
+  margin: { t: 8, l: IS_MOBILE ? 8 : 70, r: 16, b: 48 },
   xaxis: { gridcolor: '#2a2d3a', tickfont: { color: '#94a3b8', size: 11 }, linecolor: '#2a2d3a' },
-  yaxis: { gridcolor: '#2a2d3a', tickfont: { color: '#94a3b8', size: 11 }, tickprefix: '$', tickformat: ',.0f' },
-  legend: { font: { color: '#94a3b8', size: 11 }, bgcolor: 'transparent' },
+  yaxis: { gridcolor: '#2a2d3a', tickfont: { color: '#94a3b8', size: 11 }, tickprefix: '$', tickformat: IS_MOBILE ? '.2s' : ',.0f', automargin: true },
+  showlegend: false,
   font: { family: '-apple-system, sans-serif' },
 }, { responsive: true, displayModeBar: false });
 

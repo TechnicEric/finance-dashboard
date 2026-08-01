@@ -21,6 +21,10 @@
       --radius: 12px;
     }
 
+    html, body {
+      overflow-x: hidden;
+    }
+
     body {
       background: var(--bg);
       color: var(--text);
@@ -36,6 +40,18 @@
       align-items: center;
       gap: 32px;
       height: 56px;
+      overflow-x: auto;
+      overflow-y: hidden;
+      -webkit-overflow-scrolling: touch;
+      scrollbar-width: none;
+      -ms-overflow-style: none;
+    }
+
+    nav::-webkit-scrollbar { display: none; }
+
+    nav .brand,
+    nav a {
+      flex-shrink: 0;
     }
 
     nav .brand {
@@ -206,6 +222,20 @@
       .stat-grid { grid-template-columns: 1fr 1fr; }
       .stat .value.big { font-size: 1.5rem; }
     }
+
+    .chart-grid-2col {
+      display: grid;
+      grid-template-columns: 1fr 1fr;
+      gap: 24px;
+      align-items: start;
+    }
+
+    /* keep in sync with JS MOBILE_BREAKPOINT below */
+    @media (max-width: 700px) {
+      .chart-grid-2col { grid-template-columns: 1fr; }
+      .container { padding: 16px 10px; }
+      .card { padding: 16px 10px; }
+    }
   </style>
 </head>
 <body>
@@ -218,6 +248,11 @@
     <a href="/accounts" {% if request.path == '/accounts' %}class="active"{% endif %}>Accounts</a>
     <a href="/export">Export CSV</a>
   </nav>
+  <script>
+    // keep in sync with CSS @media (max-width: 700px) rules
+    const MOBILE_BREAKPOINT = 700;
+    const IS_MOBILE = window.innerWidth <= MOBILE_BREAKPOINT;
+  </script>
   <div class="container">
     {% block content %}{% endblock %}
   </div>
