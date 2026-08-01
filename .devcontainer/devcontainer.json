@@ -5,7 +5,8 @@
     "FINANCE_DB_PATH": "data/finances.mock.db"
   },
   "postCreateCommand": "pip install -r requirements.txt && python scripts/generate_mock_data.py --months 60 --seed 1 --load-into data/finances.mock.db",
-  "postStartCommand": "nohup python app.py > /tmp/finance-dashboard.log 2>&1 &",
+  "postStartCommand": "pgrep -f 'python app.py' > /dev/null || (setsid nohup python app.py > /tmp/finance-dashboard.log 2>&1 < /dev/null &)",
+  "postAttachCommand": "pgrep -f 'python app.py' > /dev/null || (setsid nohup python app.py > /tmp/finance-dashboard.log 2>&1 < /dev/null &)",
   "forwardPorts": [5001],
   "portsAttributes": {
     "5001": {
