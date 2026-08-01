@@ -96,16 +96,24 @@ def build_monthly_snapshots(rng, months):
     dates = [now - relativedelta(months=i) for i in range(months)]
     dates.reverse()
 
+    # Per-account drift is deliberately much lower than each asset class's
+    # "textbook" real-world rate (e.g. property well under typical ~3-4%/yr
+    # appreciation). Net worth here is a small residual of much larger assets
+    # and debts, so leverage amplifies every drift rate into the net-worth
+    # CAGR the Projected tab reads as the historical/default return -- these
+    # values are calibrated (empirically, across seeds/month-counts) so that
+    # blended net-worth CAGR lands around a realistic ~9%/yr rather than the
+    # 25-35%+ a naive "market rate" per account would produce.
     series = {
-        "checking": random_walk(rng, 4000, 0.01, 0.06, months, floor=200),
-        "saving": random_walk(rng, 8000, 0.012, 0.03, months, floor=0),
-        "k401": random_walk(rng, 15000, 0.018, 0.04, months, floor=0),
-        "roth": random_walk(rng, 6000, 0.02, 0.05, months, floor=0),
-        "hsa": random_walk(rng, 1500, 0.015, 0.03, months, floor=0),
-        "property": random_walk(rng, 350000, 0.003, 0.005, months, floor=0),
+        "checking": random_walk(rng, 4000, 0.00083, 0.06, months, floor=200),
+        "saving": random_walk(rng, 8000, 0.002466, 0.03, months, floor=0),
+        "k401": random_walk(rng, 15000, 0.005654, 0.04, months, floor=0),
+        "roth": random_walk(rng, 6000, 0.005654, 0.05, months, floor=0),
+        "hsa": random_walk(rng, 1500, 0.004074, 0.03, months, floor=0),
+        "property": random_walk(rng, 350000, 0.000995, 0.005, months, floor=0),
         "credit_card": random_walk(rng, 800, 0.0, 0.15, months, floor=0),
-        "mortgage": random_walk(rng, 280000, -0.003, 0.002, months, floor=0),
-        "student_loan": random_walk(rng, 22000, -0.008, 0.005, months, floor=0),
+        "mortgage": random_walk(rng, 280000, -0.000501, 0.002, months, floor=0),
+        "student_loan": random_walk(rng, 22000, -0.001852, 0.005, months, floor=0),
         "salary": random_walk(rng, 6500, 0.003, 0.0, months, floor=0),
         "mortgage_payment": random_walk(rng, 2000, 0.0, 0.01, months, floor=0),
         "student_loan_payment": random_walk(rng, 320, 0.0, 0.01, months, floor=0),
