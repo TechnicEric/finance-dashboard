@@ -18,7 +18,8 @@ home server that only you can reach.
 
 - **Net worth dashboard** — net worth over time, asset/liability breakdown, allocation
   trend, and per-account trend charts (Plotly), with time-range filtering and
-  click-to-inspect snapshot markers.
+  click-to-inspect snapshot markers. Hovering a point on the net worth chart shows that
+  month's full per-account balance breakdown.
 - **Projected net worth** — a compound-interest-style calculator that overlays a future
   projection on top of your real net worth history, with a 5Y/10Y/20Y/30Y horizon picker.
   Expected annual and monthly return % (kept in sync via true compounding, not a nominal

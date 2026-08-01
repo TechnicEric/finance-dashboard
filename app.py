@@ -174,7 +174,6 @@ def index():
         breakdown=json.dumps(breakdown),
         chart_data=chart_data,
         all_data=json.dumps(rows),
-        active_accounts=active_accounts,
         all_accounts=all_accounts,
         all_assets=all_assets,
         all_liabilities=all_liabilities,

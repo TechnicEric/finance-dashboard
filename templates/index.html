@@ -49,7 +49,7 @@
   <div id="range-change" style="text-align:center;font-size:0.95rem;font-weight:700;margin-bottom:10px;min-height:1.3em"></div>
   <div class="chart-container" id="nw-chart"></div>
   <div id="range-filters" style="display:flex;gap:6px;justify-content:center;margin-top:12px"></div>
-  <div class="hint" style="margin-top:8px;text-align:center">Click any point to explore that month</div>
+  <div class="hint" style="margin-top:8px;text-align:center">Hover for balances · Click to explore that month</div>
 </div>
 
 <div class="card">
@@ -72,48 +72,11 @@
   <div class="chart-container" id="trends-chart"></div>
 </div>
 
-<div class="card">
-  <div style="display:flex;align-items:center;justify-content:space-between;margin-bottom:12px">
-    <h2 id="balances-heading" style="margin-bottom:0">Balances — {{ latest.date[:7] if latest.date else "—" }}</h2>
-    <a id="edit-btn" href="#" style="display:none;background:var(--surface);border:1px solid var(--border);border-radius:8px;padding:6px 14px;color:var(--muted);font-size:0.8rem;font-weight:600;text-decoration:none;text-transform:uppercase;letter-spacing:0.06em;transition:color 0.15s,border-color 0.15s"
-       onmouseover="this.style.color='var(--text)';this.style.borderColor='var(--accent)'"
-       onmouseout="this.style.color='var(--muted)';this.style.borderColor='var(--border)'">Edit</a>
-  </div>
-  <div class="stat-grid" style="margin-bottom:0" id="balances-grid">
-    {% for acct in active_accounts if acct.account_type == 'asset' %}
-      {% set val = latest.get(acct.key) %}
-      {% if val is not none %}
-      <div class="stat">
-        <div class="label">{{ acct.label }}</div>
-        <div class="value" style="font-size:1.1rem">${{ "{:,.0f}".format(val) }}</div>
-      </div>
-      {% endif %}
-    {% endfor %}
-  </div>
-  {% set has_liab = active_accounts | selectattr('account_type', 'equalto', 'liability') | list %}
-  {% if has_liab %}
-  <div style="border-top:1px solid var(--border);margin:16px 0 8px"></div>
-  <div style="font-size:0.75rem;color:#ef4444;text-transform:uppercase;letter-spacing:0.08em;margin-bottom:12px">Debts</div>
-  <div class="stat-grid" style="margin-bottom:0" id="liabilities-grid">
-    {% for acct in active_accounts if acct.account_type == 'liability' %}
-      {% set val = latest.get(acct.key) %}
-      {% if val is not none %}
-      <div class="stat" style="border-color:rgba(239,68,68,0.3)">
-        <div class="label">{{ acct.label }}</div>
-        <div class="value negative" style="font-size:1.1rem">${{ "{:,.0f}".format(val) }}</div>
-      </div>
-      {% endif %}
-    {% endfor %}
-  </div>
-  {% endif %}
-</div>
-
 <script>
 const chartData = {{ chart_data | safe }};
 const allData   = {{ all_data | safe }};
 
 const ALL_ACCOUNTS    = {{ all_accounts | tojson }};
-const ACTIVE_ACCOUNTS = {{ active_accounts | tojson }};
 const ALL_ASSETS      = {{ all_assets | tojson }};
 const ALL_LIABILITIES = {{ all_liabilities | tojson }};
 const ALL_INCOME      = {{ all_income | tojson }};
@@ -127,6 +90,26 @@ ALL_ACCOUNTS.forEach(a => { LABELS[a.key] = a.label; COLORS[a.key] = a.color; })
 function fmt(n) {
   return n != null ? '$' + Math.round(n).toLocaleString('en-US') : '—';
 }
+
+function buildHoverText(snap) {
+  const lines = [];
+  ALL_ASSETS.forEach(a => {
+    const val = snap[a.key];
+    if (val != null) lines.push(`${a.label}: ${fmt(val)}`);
+  });
+  const debtLines = [];
+  ALL_LIABILITIES.forEach(a => {
+    const val = snap[a.key];
+    if (val != null) debtLines.push(`${a.label}: ${fmt(val)}`);
+  });
+  if (!lines.length && !debtLines.length) return 'No balances recorded';
+  let text = lines.join('<br>');
+  if (debtLines.length) {
+    text += (text ? '<br><br>' : '') + '<b>Debts</b><br>' + debtLines.join('<br>');
+  }
+  return text;
+}
+const hoverTexts = allData.map(buildHoverText);
 
 function pillStyle(on) {
   return {
@@ -171,7 +154,8 @@ Plotly.newPlot('nw-chart', [
     line: { color: '#6366f1', width: 2.5 },
     marker: { color: '#6366f1', size: 5, opacity: 0.7 },
     fillcolor: 'rgba(99,102,241,0.12)',
-    hovertemplate: '<b>%{x}</b><br>$%{y:,.0f}<extra></extra>',
+    customdata: hoverTexts,
+    hovertemplate: '<b>%{x}</b><br>Net Worth: $%{y:,.0f}<br><br>%{customdata}<extra></extra>',
   },
   {
     // Selected-point highlight — starts empty
@@ -198,6 +182,7 @@ Plotly.newPlot('nw-chart', [
   plot_bgcolor: 'transparent',
   margin: { t: 16, l: 70, r: 60, b: 48 },
   dragmode: false,
+  hoverlabel: { bgcolor: '#1a1d27', bordercolor: '#2a2d3a', font: { color: '#e2e8f0', size: 12 } },
   xaxis: { gridcolor: '#2a2d3a', tickfont: { color: '#94a3b8', size: 11 }, linecolor: '#2a2d3a', fixedrange: true },
   yaxis: { gridcolor: '#2a2d3a', tickfont: { color: '#94a3b8', size: 11 }, tickprefix: '$', tickformat: ',.0f', fixedrange: true },
   yaxis2: {
@@ -311,12 +296,8 @@ function updateForMonth(idx) {
     ncfEl.className = 'value';
   }
 
-  // Headings + edit button
+  // Heading
   document.getElementById('breakdown-heading').textContent = 'Account Breakdown — ' + dateLabel;
-  document.getElementById('balances-heading').textContent  = 'Balances — ' + dateLabel;
-  const editBtn = document.getElementById('edit-btn');
-  editBtn.href = '/entry?month=' + dateLabel;
-  editBtn.style.display = 'inline-block';
 
   // Donut — assets only (liabilities reduce net worth, not components of it)
   const { labels, values, colors } = buildBreakdown(snap, ALL_ASSETS);
@@ -332,35 +313,6 @@ function updateForMonth(idx) {
     margin: { t: 16, l: 16, r: 16, b: 16 },
     showlegend: false, font: { family: '-apple-system, sans-serif' }, height: 320,
   });
-
-  // Balances grid — assets section
-  const grid = document.getElementById('balances-grid');
-  grid.innerHTML = '';
-  ALL_ASSETS.forEach(a => {
-    const val = snap[a.key];
-    if (val != null) {
-      const div = document.createElement('div');
-      div.className = 'stat';
-      div.innerHTML = `<div class="label">${a.label}</div><div class="value" style="font-size:1.1rem">${fmt(val)}</div>`;
-      grid.appendChild(div);
-    }
-  });
-
-  // Balances grid — debts section
-  const lGrid = document.getElementById('liabilities-grid');
-  if (lGrid) {
-    lGrid.innerHTML = '';
-    ALL_LIABILITIES.forEach(a => {
-      const val = snap[a.key];
-      if (val != null) {
-        const div = document.createElement('div');
-        div.className = 'stat';
-        div.style.borderColor = 'rgba(239,68,68,0.3)';
-        div.innerHTML = `<div class="label">${a.label}</div><div class="value negative" style="font-size:1.1rem">${fmt(val)}</div>`;
-        lGrid.appendChild(div);
-      }
-    });
-  }
 
   // Highlight marker on line chart
   Plotly.restyle('nw-chart', { x: [[dateLabel]], y: [[snap.net_worth]] }, 1);
@@ -560,6 +512,8 @@ function applyRange(rangeKey) {
     x: [slicedDates, slicedDates],
     y: [slicedNetWorths, slicedPctGrowths],
   }, [0, 2]);
+  const slicedHoverTexts = hoverTexts.slice(startIdx);
+  Plotly.restyle('nw-chart', { customdata: [slicedHoverTexts] }, [0]);
   renderRangeChange(slicedNetWorths);
 
   // Highlight marker (trace 1) — clear it if the selected month falls outside the window
