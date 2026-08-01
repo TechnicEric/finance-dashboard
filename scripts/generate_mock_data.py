@@ -45,6 +45,25 @@ def month_end_date(dt):
     return f"{dt.year:04d}-{dt.month:02d}-{last:02d}"
 
 
+EXTRA_ACCOUNT_SPECS = [
+    ("property", "Property", "asset"),
+    ("credit_card", "Credit Card", "liability"),
+    ("mortgage", "Mortgage", "liability"),
+    ("student_loan", "Student Loan", "liability"),
+    ("salary", "Salary (monthly)", "income"),
+    ("mortgage_payment", "Mortgage Payment (monthly)", "expense"),
+    ("student_loan_payment", "Student Loan Payment (monthly)", "expense"),
+    ("groceries", "Groceries", "expense"),
+    ("food_and_drink", "Food and Drink", "expense"),
+    ("health", "Health", "expense"),
+    ("travel", "Travel", "expense"),
+    ("shopping", "Shopping", "expense"),
+    ("entertainment", "Entertainment", "expense"),
+    ("subscriptions", "Subscriptions", "expense"),
+    ("side_project", "Side Project", "miscellaneous"),
+]
+
+
 def build_accounts():
     accounts = []
     order = 0
@@ -54,50 +73,12 @@ def build_accounts():
             "sort_order": order, "color": SEED_COLORS[key], "account_type": "asset",
         })
         order += 1
-    accounts.append({
-        "key": "property", "label": "Property", "is_active": 1,
-        "sort_order": order, "color": EXTRA_COLORS[4], "account_type": "asset",
-    })
-    order += 1
-    accounts.append({
-        "key": "credit_card", "label": "Credit Card", "is_active": 1,
-        "sort_order": order, "color": EXTRA_COLORS[0], "account_type": "liability",
-    })
-    order += 1
-    accounts.append({
-        "key": "mortgage", "label": "Mortgage", "is_active": 1,
-        "sort_order": order, "color": EXTRA_COLORS[5], "account_type": "liability",
-    })
-    order += 1
-    accounts.append({
-        "key": "student_loan", "label": "Student Loan", "is_active": 1,
-        "sort_order": order, "color": EXTRA_COLORS[6], "account_type": "liability",
-    })
-    order += 1
-    accounts.append({
-        "key": "salary", "label": "Salary (monthly)", "is_active": 1,
-        "sort_order": order, "color": EXTRA_COLORS[1], "account_type": "income",
-    })
-    order += 1
-    accounts.append({
-        "key": "mortgage_payment", "label": "Mortgage Payment (monthly)", "is_active": 1,
-        "sort_order": order, "color": EXTRA_COLORS[2], "account_type": "expense",
-    })
-    order += 1
-    accounts.append({
-        "key": "groceries", "label": "Groceries", "is_active": 1,
-        "sort_order": order, "color": EXTRA_COLORS[7], "account_type": "expense",
-    })
-    order += 1
-    accounts.append({
-        "key": "subscriptions", "label": "Subscriptions", "is_active": 1,
-        "sort_order": order, "color": EXTRA_COLORS[8], "account_type": "expense",
-    })
-    order += 1
-    accounts.append({
-        "key": "side_project", "label": "Side Project", "is_active": 1,
-        "sort_order": order, "color": EXTRA_COLORS[3], "account_type": "miscellaneous",
-    })
+    for i, (key, label, account_type) in enumerate(EXTRA_ACCOUNT_SPECS):
+        accounts.append({
+            "key": key, "label": label, "is_active": 1,
+            "sort_order": order, "color": EXTRA_COLORS[i % len(EXTRA_COLORS)], "account_type": account_type,
+        })
+        order += 1
     return accounts
 
 
@@ -127,7 +108,13 @@ def build_monthly_snapshots(rng, months):
         "student_loan": random_walk(rng, 22000, -0.008, 0.005, months, floor=0),
         "salary": random_walk(rng, 6500, 0.003, 0.0, months, floor=0),
         "mortgage_payment": random_walk(rng, 2000, 0.0, 0.01, months, floor=0),
+        "student_loan_payment": random_walk(rng, 320, 0.0, 0.01, months, floor=0),
         "groceries": random_walk(rng, 600, 0.002, 0.10, months, floor=0),
+        "food_and_drink": random_walk(rng, 350, 0.005, 0.15, months, floor=0),
+        "health": random_walk(rng, 120, 0.005, 0.20, months, floor=0),
+        "travel": random_walk(rng, 150, 0.0, 0.60, months, floor=0),
+        "shopping": random_walk(rng, 250, 0.005, 0.25, months, floor=0),
+        "entertainment": random_walk(rng, 100, 0.005, 0.25, months, floor=0),
         "subscriptions": random_walk(rng, 90, 0.01, 0.05, months, floor=0),
     }
 
@@ -163,6 +150,8 @@ BANK_LINE_TEMPLATES = [
          account_key="salary", category="income", freq=1.0, count=(1, 1)),
     dict(desc="MORTGAGE PAYMENT", amount=(1950, 2050), direction="debit",
          account_key="mortgage_payment", category="housing", freq=1.0, count=(1, 1)),
+    dict(desc="STUDENT LOAN PAYMENT", amount=(280, 360), direction="debit",
+         account_key="student_loan_payment", category="debt payment", freq=1.0, count=(1, 1)),
     dict(desc=["WHOLE FOODS MARKET", "TRADER JOE'S", "SAFEWAY", "KROGER"], amount=(25, 140),
          direction="debit", account_key="groceries", category="groceries", freq=1.0, count=(2, 4)),
     dict(desc="ONLINE TRANSFER TO SAVINGS", amount=(200, 900), direction="debit",
@@ -187,17 +176,19 @@ CREDIT_CARD_LINE_TEMPLATES = [
     dict(desc="ICLOUD STORAGE", amount=(2.99, 9.99), direction="debit",
          account_key="subscriptions", category="subscriptions", freq=0.4, count=(1, 1)),
     dict(desc=["CHIPOTLE", "STARBUCKS", "SWEETGREEN", "LOCAL DINER"], amount=(8, 30),
-         direction="debit", account_key="__skip__", category="dining", freq=0.9, count=(2, 5)),
+         direction="debit", account_key="food_and_drink", category="dining", freq=0.9, count=(2, 5)),
     dict(desc="UBER EATS", amount=(20, 55), direction="debit",
-         account_key="__skip__", category="dining", freq=0.4, count=(1, 2)),
+         account_key="food_and_drink", category="dining", freq=0.4, count=(1, 2)),
     dict(desc=["AMAZON.COM", "TARGET", "BEST BUY"], amount=(15, 220), direction="debit",
-         account_key="__skip__", category="shopping", freq=0.8, count=(1, 3)),
+         account_key="shopping", category="shopping", freq=0.8, count=(1, 3)),
     dict(desc="SHELL OIL", amount=(35, 70), direction="debit",
          account_key="__skip__", category="gas", freq=0.6, count=(1, 2)),
     dict(desc="UBER TRIP", amount=(10, 40), direction="debit",
          account_key="__skip__", category="transport", freq=0.3, count=(1, 2)),
     dict(desc="PLANET FITNESS", amount=(25, 25), direction="debit",
-         account_key="__skip__", category="fitness", freq=0.7, count=(1, 1)),
+         account_key="health", category="fitness", freq=0.7, count=(1, 1)),
+    dict(desc="CVS PHARMACY", amount=(10, 60), direction="debit",
+         account_key="health", category="health", freq=0.5, count=(1, 1)),
     dict(desc="ELECTRIC COMPANY", amount=(70, 160), direction="debit",
          account_key="__skip__", category="utilities", freq=1.0, count=(1, 1)),
     dict(desc="COMCAST XFINITY", amount=(75, 110), direction="debit",
@@ -205,7 +196,15 @@ CREDIT_CARD_LINE_TEMPLATES = [
     dict(desc="VERIZON WIRELESS", amount=(85, 120), direction="debit",
          account_key="__skip__", category="utilities", freq=0.9, count=(1, 1)),
     dict(desc="DELTA AIR LINES", amount=(200, 650), direction="debit",
-         account_key="__skip__", category="travel", freq=0.1, count=(1, 1)),
+         account_key="travel", category="travel", freq=0.1, count=(1, 1)),
+    dict(desc="MARRIOTT HOTELS", amount=(150, 500), direction="debit",
+         account_key="travel", category="travel", freq=0.08, count=(1, 1)),
+    dict(desc="AMC THEATRES", amount=(12, 45), direction="debit",
+         account_key="entertainment", category="entertainment", freq=0.3, count=(1, 1)),
+    dict(desc="TICKETMASTER", amount=(40, 200), direction="debit",
+         account_key="entertainment", category="entertainment", freq=0.15, count=(1, 1)),
+    dict(desc="STEAM GAMES", amount=(5, 60), direction="debit",
+         account_key="entertainment", category="entertainment", freq=0.2, count=(1, 1)),
     dict(desc="REFUND - AMAZON.COM", amount=(10, 60), direction="credit",
          account_key="__skip__", category="refund", freq=0.15, count=(1, 1)),
 ]
