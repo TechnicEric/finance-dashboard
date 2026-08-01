@@ -14,6 +14,17 @@ enable optional LLM-assisted statement parsing.
 There is no authentication or multi-user support. It's meant to run locally or on a
 home server that only you can reach.
 
+## Live demo
+
+[![Open in GitHub Codespaces](https://github.com/codespaces/badge.svg)](https://codespaces.new/ericrom1228/finance-dashboard)
+
+Click the badge to launch your own private, throwaway sandbox in GitHub
+Codespaces, pre-loaded with 60 months (5 years) of mock data. The app starts
+automatically and opens in a browser preview — nothing to install, nothing you
+do there touches anyone else's data, and deleting the codespace discards it
+entirely. (Since this app has no authentication, this is intentionally a
+personal sandbox per visitor rather than one shared public URL.)
+
 ## Features
 
 - **Net worth dashboard** — net worth over time, asset/liability breakdown, allocation

@@ -1,0 +1,16 @@
+{
+  "name": "finance-dashboard demo",
+  "image": "mcr.microsoft.com/devcontainers/python:3.11",
+  "containerEnv": {
+    "FINANCE_DB_PATH": "data/finances.mock.db"
+  },
+  "postCreateCommand": "pip install -r requirements.txt && python scripts/generate_mock_data.py --months 60 --seed 1 --load-into data/finances.mock.db",
+  "postStartCommand": "nohup python app.py > /tmp/finance-dashboard.log 2>&1 &",
+  "forwardPorts": [5001],
+  "portsAttributes": {
+    "5001": {
+      "label": "Finance Dashboard (demo)",
+      "onAutoForward": "openPreview"
+    }
+  }
+}
