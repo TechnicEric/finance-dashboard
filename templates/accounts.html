@@ -121,6 +121,57 @@
 {% set expense_accounts        = accounts | selectattr('account_type', 'equalto', 'expense') | list %}
 {% set miscellaneous_accounts  = accounts | selectattr('account_type', 'equalto', 'miscellaneous') | list %}
 
+{% macro account_row(acct, months_data) %}
+<tr class="{{ '' if acct.is_active else 'inactive' }}" id="row-{{ acct.key }}">
+  <td>
+    <span class="color-dot" style="background:{{ acct.color }}"></span>
+    <span class="label-text">{{ acct.label }}</span>
+    <form method="POST" action="/accounts/{{ acct.key }}/rename"
+          class="rename-form" style="display:none;margin-top:6px">
+      <input type="text" name="label" value="{{ acct.label }}"
+             class="rename-input" required autocomplete="off">
+      <div style="display:flex;gap:6px;margin-top:6px">
+        <button type="submit" class="btn-action" style="color:var(--text);border-color:var(--accent)">Save</button>
+        <button type="button" class="btn-action btn-cancel">Cancel</button>
+      </div>
+    </form>
+    <form method="POST" action="/accounts/{{ acct.key }}/retype"
+          class="retype-form" style="display:none;margin-top:6px">
+      <select name="account_type" class="rename-input">
+        <option value="asset" {{ 'selected' if acct.account_type == 'asset' else '' }}>Asset</option>
+        <option value="liability" {{ 'selected' if acct.account_type == 'liability' else '' }}>Liability (Debt)</option>
+        <option value="income" {{ 'selected' if acct.account_type == 'income' else '' }}>Income</option>
+        <option value="expense" {{ 'selected' if acct.account_type == 'expense' else '' }}>Expense (Monthly Cost)</option>
+        <option value="miscellaneous" {{ 'selected' if acct.account_type == 'miscellaneous' else '' }}>Miscellaneous</option>
+      </select>
+      <div style="display:flex;gap:6px;margin-top:6px">
+        <button type="submit" class="btn-action" style="color:var(--text);border-color:var(--accent)">Save</button>
+        <button type="button" class="btn-action retype-cancel">Cancel</button>
+      </div>
+    </form>
+  </td>
+  <td>
+    <span class="badge {{ 'active' if acct.is_active else 'inactive' }}">
+      {{ "Active" if acct.is_active else "Inactive" }}
+    </span>
+  </td>
+  <td style="white-space:nowrap">
+    <button type="button" class="btn-action btn-rename" style="margin-right:6px">Rename</button>
+    <button type="button" class="btn-action btn-retype" style="margin-right:6px">Change Type</button>
+    <form method="POST" action="/accounts/{{ acct.key }}/toggle" style="display:inline">
+      <button type="submit" class="btn-action">
+        {{ "Deactivate" if acct.is_active else "Reactivate" }}
+      </button>
+    </form>
+    <button type="button" class="btn-action btn-delete"
+            data-key="{{ acct.key }}"
+            data-label="{{ acct.label }}"
+            data-months="{{ months_data[acct.key] }}"
+            style="margin-left:6px" title="Delete account">&#x1F5D1;</button>
+  </td>
+</tr>
+{% endmacro %}
+
 {% if success %}
 <div class="success" style="margin-bottom:16px">{{ success }}</div>
 {% endif %}
@@ -144,39 +195,7 @@
     </thead>
     <tbody>
       {% for acct in asset_accounts %}
-      <tr class="{{ '' if acct.is_active else 'inactive' }}" id="row-{{ acct.key }}">
-        <td>
-          <span class="color-dot" style="background:{{ acct.color }}"></span>
-          <span class="label-text">{{ acct.label }}</span>
-          <form method="POST" action="/accounts/{{ acct.key }}/rename"
-                class="rename-form" style="display:none;margin-top:6px">
-            <input type="text" name="label" value="{{ acct.label }}"
-                   class="rename-input" required autocomplete="off">
-            <div style="display:flex;gap:6px;margin-top:6px">
-              <button type="submit" class="btn-action" style="color:var(--text);border-color:var(--accent)">Save</button>
-              <button type="button" class="btn-action btn-cancel">Cancel</button>
-            </div>
-          </form>
-        </td>
-        <td>
-          <span class="badge {{ 'active' if acct.is_active else 'inactive' }}">
-            {{ "Active" if acct.is_active else "Inactive" }}
-          </span>
-        </td>
-        <td style="white-space:nowrap">
-          <button type="button" class="btn-action btn-rename" style="margin-right:6px">Rename</button>
-          <form method="POST" action="/accounts/{{ acct.key }}/toggle" style="display:inline">
-            <button type="submit" class="btn-action">
-              {{ "Deactivate" if acct.is_active else "Reactivate" }}
-            </button>
-          </form>
-          <button type="button" class="btn-action btn-delete"
-                  data-key="{{ acct.key }}"
-                  data-label="{{ acct.label }}"
-                  data-months="{{ months_data[acct.key] }}"
-                  style="margin-left:6px" title="Delete account">&#x1F5D1;</button>
-        </td>
-      </tr>
+      {{ account_row(acct, months_data) }}
       {% endfor %}
     </tbody>
   </table>
@@ -199,39 +218,7 @@
     </thead>
     <tbody>
       {% for acct in liability_accounts %}
-      <tr class="{{ '' if acct.is_active else 'inactive' }}" id="row-{{ acct.key }}">
-        <td>
-          <span class="color-dot" style="background:{{ acct.color }}"></span>
-          <span class="label-text">{{ acct.label }}</span>
-          <form method="POST" action="/accounts/{{ acct.key }}/rename"
-                class="rename-form" style="display:none;margin-top:6px">
-            <input type="text" name="label" value="{{ acct.label }}"
-                   class="rename-input" required autocomplete="off">
-            <div style="display:flex;gap:6px;margin-top:6px">
-              <button type="submit" class="btn-action" style="color:var(--text);border-color:var(--accent)">Save</button>
-              <button type="button" class="btn-action btn-cancel">Cancel</button>
-            </div>
-          </form>
-        </td>
-        <td>
-          <span class="badge {{ 'active' if acct.is_active else 'inactive' }}">
-            {{ "Active" if acct.is_active else "Inactive" }}
-          </span>
-        </td>
-        <td style="white-space:nowrap">
-          <button type="button" class="btn-action btn-rename" style="margin-right:6px">Rename</button>
-          <form method="POST" action="/accounts/{{ acct.key }}/toggle" style="display:inline">
-            <button type="submit" class="btn-action">
-              {{ "Deactivate" if acct.is_active else "Reactivate" }}
-            </button>
-          </form>
-          <button type="button" class="btn-action btn-delete"
-                  data-key="{{ acct.key }}"
-                  data-label="{{ acct.label }}"
-                  data-months="{{ months_data[acct.key] }}"
-                  style="margin-left:6px" title="Delete account">&#x1F5D1;</button>
-        </td>
-      </tr>
+      {{ account_row(acct, months_data) }}
       {% endfor %}
     </tbody>
   </table>
@@ -257,39 +244,7 @@
     </thead>
     <tbody>
       {% for acct in income_accounts %}
-      <tr class="{{ '' if acct.is_active else 'inactive' }}" id="row-{{ acct.key }}">
-        <td>
-          <span class="color-dot" style="background:{{ acct.color }}"></span>
-          <span class="label-text">{{ acct.label }}</span>
-          <form method="POST" action="/accounts/{{ acct.key }}/rename"
-                class="rename-form" style="display:none;margin-top:6px">
-            <input type="text" name="label" value="{{ acct.label }}"
-                   class="rename-input" required autocomplete="off">
-            <div style="display:flex;gap:6px;margin-top:6px">
-              <button type="submit" class="btn-action" style="color:var(--text);border-color:var(--accent)">Save</button>
-              <button type="button" class="btn-action btn-cancel">Cancel</button>
-            </div>
-          </form>
-        </td>
-        <td>
-          <span class="badge {{ 'active' if acct.is_active else 'inactive' }}">
-            {{ "Active" if acct.is_active else "Inactive" }}
-          </span>
-        </td>
-        <td style="white-space:nowrap">
-          <button type="button" class="btn-action btn-rename" style="margin-right:6px">Rename</button>
-          <form method="POST" action="/accounts/{{ acct.key }}/toggle" style="display:inline">
-            <button type="submit" class="btn-action">
-              {{ "Deactivate" if acct.is_active else "Reactivate" }}
-            </button>
-          </form>
-          <button type="button" class="btn-action btn-delete"
-                  data-key="{{ acct.key }}"
-                  data-label="{{ acct.label }}"
-                  data-months="{{ months_data[acct.key] }}"
-                  style="margin-left:6px" title="Delete account">&#x1F5D1;</button>
-        </td>
-      </tr>
+      {{ account_row(acct, months_data) }}
       {% endfor %}
     </tbody>
   </table>
@@ -315,39 +270,7 @@
     </thead>
     <tbody>
       {% for acct in expense_accounts %}
-      <tr class="{{ '' if acct.is_active else 'inactive' }}" id="row-{{ acct.key }}">
-        <td>
-          <span class="color-dot" style="background:{{ acct.color }}"></span>
-          <span class="label-text">{{ acct.label }}</span>
-          <form method="POST" action="/accounts/{{ acct.key }}/rename"
-                class="rename-form" style="display:none;margin-top:6px">
-            <input type="text" name="label" value="{{ acct.label }}"
-                   class="rename-input" required autocomplete="off">
-            <div style="display:flex;gap:6px;margin-top:6px">
-              <button type="submit" class="btn-action" style="color:var(--text);border-color:var(--accent)">Save</button>
-              <button type="button" class="btn-action btn-cancel">Cancel</button>
-            </div>
-          </form>
-        </td>
-        <td>
-          <span class="badge {{ 'active' if acct.is_active else 'inactive' }}">
-            {{ "Active" if acct.is_active else "Inactive" }}
-          </span>
-        </td>
-        <td style="white-space:nowrap">
-          <button type="button" class="btn-action btn-rename" style="margin-right:6px">Rename</button>
-          <form method="POST" action="/accounts/{{ acct.key }}/toggle" style="display:inline">
-            <button type="submit" class="btn-action">
-              {{ "Deactivate" if acct.is_active else "Reactivate" }}
-            </button>
-          </form>
-          <button type="button" class="btn-action btn-delete"
-                  data-key="{{ acct.key }}"
-                  data-label="{{ acct.label }}"
-                  data-months="{{ months_data[acct.key] }}"
-                  style="margin-left:6px" title="Delete account">&#x1F5D1;</button>
-        </td>
-      </tr>
+      {{ account_row(acct, months_data) }}
       {% endfor %}
     </tbody>
   </table>
@@ -359,7 +282,7 @@
 
 <div class="card">
   <h2 style="color:#94a3b8">Miscellaneous Accounts</h2>
-  <p class="hint" style="margin-bottom:16px">Anything that doesn't fit neatly into the other categories.</p>
+  <p class="hint" style="margin-bottom:16px">Anything that doesn't fit neatly into the other categories. Balances show up in the trends chart below, but are excluded from net worth and cash flow totals. Use "Change Type" to move an account here into a calculated category once you know how it should count.</p>
 
   {% if miscellaneous_accounts %}
   <div style="overflow-x:auto">
@@ -373,39 +296,7 @@
     </thead>
     <tbody>
       {% for acct in miscellaneous_accounts %}
-      <tr class="{{ '' if acct.is_active else 'inactive' }}" id="row-{{ acct.key }}">
-        <td>
-          <span class="color-dot" style="background:{{ acct.color }}"></span>
-          <span class="label-text">{{ acct.label }}</span>
-          <form method="POST" action="/accounts/{{ acct.key }}/rename"
-                class="rename-form" style="display:none;margin-top:6px">
-            <input type="text" name="label" value="{{ acct.label }}"
-                   class="rename-input" required autocomplete="off">
-            <div style="display:flex;gap:6px;margin-top:6px">
-              <button type="submit" class="btn-action" style="color:var(--text);border-color:var(--accent)">Save</button>
-              <button type="button" class="btn-action btn-cancel">Cancel</button>
-            </div>
-          </form>
-        </td>
-        <td>
-          <span class="badge {{ 'active' if acct.is_active else 'inactive' }}">
-            {{ "Active" if acct.is_active else "Inactive" }}
-          </span>
-        </td>
-        <td style="white-space:nowrap">
-          <button type="button" class="btn-action btn-rename" style="margin-right:6px">Rename</button>
-          <form method="POST" action="/accounts/{{ acct.key }}/toggle" style="display:inline">
-            <button type="submit" class="btn-action">
-              {{ "Deactivate" if acct.is_active else "Reactivate" }}
-            </button>
-          </form>
-          <button type="button" class="btn-action btn-delete"
-                  data-key="{{ acct.key }}"
-                  data-label="{{ acct.label }}"
-                  data-months="{{ months_data[acct.key] }}"
-                  style="margin-left:6px" title="Delete account">&#x1F5D1;</button>
-        </td>
-      </tr>
+      {{ account_row(acct, months_data) }}
       {% endfor %}
     </tbody>
   </table>
@@ -481,11 +372,13 @@ document.querySelectorAll('.btn-rename').forEach(btn => {
   const row = btn.closest('tr');
   const labelText = row.querySelector('.label-text');
   const renameForm = row.querySelector('.rename-form');
-  const cancelBtn = row.querySelector('.btn-cancel');
+  const retypeBtn = row.querySelector('.btn-retype');
+  const cancelBtn = renameForm.querySelector('.btn-cancel');
 
   btn.addEventListener('click', () => {
     labelText.style.display = 'none';
     btn.style.display = 'none';
+    retypeBtn.style.display = 'none';
     renameForm.style.display = 'block';
     renameForm.querySelector('input').focus();
   });
@@ -494,6 +387,30 @@ document.querySelectorAll('.btn-rename').forEach(btn => {
     renameForm.style.display = 'none';
     labelText.style.display = '';
     btn.style.display = '';
+    retypeBtn.style.display = '';
+  });
+});
+
+// Inline change-type toggle
+document.querySelectorAll('.btn-retype').forEach(btn => {
+  const row = btn.closest('tr');
+  const labelText = row.querySelector('.label-text');
+  const retypeForm = row.querySelector('.retype-form');
+  const renameBtn = row.querySelector('.btn-rename');
+  const cancelBtn = retypeForm.querySelector('.retype-cancel');
+
+  btn.addEventListener('click', () => {
+    labelText.style.display = 'none';
+    btn.style.display = 'none';
+    renameBtn.style.display = 'none';
+    retypeForm.style.display = 'block';
+  });
+
+  cancelBtn.addEventListener('click', () => {
+    retypeForm.style.display = 'none';
+    labelText.style.display = '';
+    btn.style.display = '';
+    renameBtn.style.display = '';
   });
 });
 

@@ -39,8 +39,12 @@ personal sandbox per visitor rather than one shared public URL.)
   "when will I reach it" estimate, and an adjustable optimistic/pessimistic range band
   (± percentage points on the annual rate). Assumptions persist across page visits via
   `localStorage` — nothing is written to the database, since this is a pure what-if tool.
-- **Account management** — create, rename, activate/deactivate, and delete accounts,
-  each tagged as `asset`, `liability`, `income`, `expense`, or `miscellaneous`.
+- **Account management** — create, rename, change type, activate/deactivate, and delete
+  accounts, each tagged as `asset`, `liability`, `income`, `expense`, or `miscellaneous`.
+  Asset/liability accounts feed net worth, income/expense accounts feed monthly cash
+  flow; `miscellaneous` accounts are tracked over time (they show up in the trends
+  chart) but are intentionally excluded from both calculations. "Change Type" moves an
+  account between categories after creation without deleting/recreating it.
 - **Monthly entry** — a form for entering each account's balance for a month, with
   support for simple formulas in fields.
 - **Statement import** — upload a bank statement (PDF or CSV) and have it parsed into
@@ -85,6 +89,7 @@ A small Flask monolith — no build step, no SPA framework:
 | `POST /accounts/add` | Create an account |
 | `POST /accounts/<key>/toggle` | Activate/deactivate an account |
 | `POST /accounts/<key>/rename` | Rename an account |
+| `POST /accounts/<key>/retype` | Change an account's `account_type` |
 | `POST /accounts/<key>/delete` | Delete an account |
 | `GET /transactions` | Transaction/import history view |
 | `POST /delete-month` | Delete a month's data |
@@ -104,7 +109,10 @@ are related by account `key` and snapshot `date`/`month_date` convention rather 
 relational constraints.
 
 - **`accounts`** — `id, key, label, is_active, sort_order, color, account_type`.
-  `account_type` is one of `asset`, `liability`, `income`, `expense`, `miscellaneous`.
+  `account_type` is one of `asset`, `liability`, `income`, `expense`, `miscellaneous`
+  (canonical set in `db_backup.ACCOUNT_TYPES`). Only `asset`/`liability` feed net worth
+  and only `income`/`expense` feed cash flow; `miscellaneous` accounts are excluded from
+  both by design — they exist purely to track a balance over time.
 - **`monthly_snapshots`** — one row per month (`date` is unique), plus `net_worth` and
   `career_label`. In addition to those fixed columns, there is **one dynamic column per
   account key**, added or dropped via `ALTER TABLE` as accounts are created or deleted.

@@ -16,6 +16,7 @@ from pdf_parser import extract_statement_lines
 from llm_parser import extract_statement_lines_llm, LLMExtractionError, is_llm_configured
 from csv_parser import extract_statement_lines_csv
 from db_backup import (
+    ACCOUNT_TYPES,
     ACCOUNTS_SCHEMA_SQL,
     IMPORT_SNAPSHOTS_SCHEMA_SQL,
     MONTHLY_SNAPSHOTS_BASE_SCHEMA_SQL,
@@ -589,7 +590,7 @@ def add_account():
     color = all_colors[count % len(all_colors)]
 
     account_type = request.form.get("account_type", "asset").strip()
-    if account_type not in ("asset", "liability", "income", "expense", "miscellaneous"):
+    if account_type not in ACCOUNT_TYPES:
         account_type = "asset"
 
     conn.execute(
@@ -637,6 +638,18 @@ def rename_account(key):
                                 error="Display name cannot be empty.")
     conn = get_db()
     conn.execute("UPDATE accounts SET label = ? WHERE key = ?", (label, key))
+    conn.commit()
+    conn.close()
+    return redirect(url_for("accounts"))
+
+
+@app.route("/accounts/<key>/retype", methods=["POST"])
+def retype_account(key):
+    account_type = request.form.get("account_type", "").strip()
+    if account_type not in ACCOUNT_TYPES:
+        return redirect(url_for("accounts"))
+    conn = get_db()
+    conn.execute("UPDATE accounts SET account_type = ? WHERE key = ?", (account_type, key))
     conn.commit()
     conn.close()
     return redirect(url_for("accounts"))
