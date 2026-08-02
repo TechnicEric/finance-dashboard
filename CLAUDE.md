@@ -18,9 +18,12 @@ python app.py
 
 Dev server runs at `http://localhost:5001` (`app.py:775`).
 
-There is no lint command and no automated test suite. `scripts/smoke_test_import.py`
-is a manual comparison script, not a test — don't treat it as one. Verify changes by
-running the app and exercising the relevant route(s) directly.
+Lint/format with Ruff (config in `pyproject.toml`): `ruff check .` (`--fix` to
+autofix) and `ruff format .`. Run `pre-commit install` once to have both run
+automatically on `git commit`. There is still no automated test suite —
+`scripts/smoke_test_import.py` is a manual comparison script, not a test — don't
+treat it as one. Verify changes by running the app and exercising the relevant
+route(s) directly.
 
 ## Architecture at a glance
 

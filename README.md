@@ -200,3 +200,21 @@ general project information.
 
 There is no automated test suite yet. `scripts/smoke_test_import.py` is a manual script
 for comparing heuristic vs. LLM-assisted statement parsing output against a sample file.
+
+## Linting & formatting
+
+Python code is linted and formatted with [Ruff](https://docs.astral.sh/ruff/) (config
+in `pyproject.toml`), enforced via [pre-commit](https://pre-commit.com/):
+
+```bash
+pip install -r requirements-dev.txt
+pre-commit install
+```
+
+Once installed, `git commit` automatically lints and formats staged files. To run it
+manually:
+
+```bash
+ruff check . --fix
+ruff format .
+```

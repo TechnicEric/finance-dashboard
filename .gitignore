@@ -12,6 +12,9 @@ venv/
 .venv/
 env/
 
+# Ruff
+.ruff_cache/
+
 # Personal financial data — do not commit
 data/finances.db
 data/finances.mock.db
