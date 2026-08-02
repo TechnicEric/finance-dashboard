@@ -12,7 +12,7 @@ MAX_OUTPUT_TOKENS = 8192
 
 # Contiguous digit runs of 6+ (no separators) — catches unmasked account/routing
 # numbers printed as a single token, without touching separator-based dates/phones.
-_DIGIT_RUN_RE = re.compile(r'(?<!\d)\d{6,}(?!\d)')
+_DIGIT_RUN_RE = re.compile(r"(?<!\d)\d{6,}(?!\d)")
 
 
 class LLMExtractionError(Exception):
@@ -79,7 +79,16 @@ TRANSACTION_SCHEMA = {
                     },
                     "confidence": {"type": "string", "enum": ["high", "medium", "low"]},
                 },
-                "required": ["page", "date", "description", "amount", "direction", "category_guess", "skip", "confidence"],
+                "required": [
+                    "page",
+                    "date",
+                    "description",
+                    "amount",
+                    "direction",
+                    "category_guess",
+                    "skip",
+                    "confidence",
+                ],
                 "additionalProperties": False,
             },
         },
@@ -153,17 +162,19 @@ def extract_statement_lines_llm(pdf_bytes: bytes) -> list:
         direction = t.get("direction") if t.get("direction") in ("debit", "credit") else "unknown"
         amount = abs(float(t["amount"]))
         sign = "-" if direction == "debit" else ("+" if direction == "credit" else "")
-        lines.append({
-            "id": i,
-            "desc": (t.get("description") or "")[:200],
-            "amount": amount,
-            "raw": f"{sign}${amount:,.2f}",
-            "page": t.get("page"),
-            "source": "llm",
-            "skip_hint": bool(t.get("skip")),
-            "date": t.get("date"),
-            "direction": direction,
-            "category_guess": t.get("category_guess"),
-            "confidence": t.get("confidence"),
-        })
+        lines.append(
+            {
+                "id": i,
+                "desc": (t.get("description") or "")[:200],
+                "amount": amount,
+                "raw": f"{sign}${amount:,.2f}",
+                "page": t.get("page"),
+                "source": "llm",
+                "skip_hint": bool(t.get("skip")),
+                "date": t.get("date"),
+                "direction": direction,
+                "category_guess": t.get("category_guess"),
+                "confidence": t.get("confidence"),
+            }
+        )
     return lines

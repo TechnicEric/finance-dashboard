@@ -5,35 +5,32 @@ import os
 import re
 import shutil
 import sqlite3
+from calendar import monthrange
 from datetime import datetime
 from pathlib import Path
 
+from dateutil.relativedelta import relativedelta  # type: ignore
 from dotenv import load_dotenv
+from flask import Flask, Response, jsonify, redirect, render_template, request, url_for
 
-load_dotenv()
-
-from pdf_parser import extract_statement_lines
-from llm_parser import extract_statement_lines_llm, LLMExtractionError, is_llm_configured
 from csv_parser import extract_statement_lines_csv
 from db_backup import (
     ACCOUNT_TYPES,
     ACCOUNTS_SCHEMA_SQL,
+    EXTRA_COLORS as _EXTRA_COLORS,
     IMPORT_SNAPSHOTS_SCHEMA_SQL,
     MONTHLY_SNAPSHOTS_BASE_SCHEMA_SQL,
     SEED_ACCOUNTS as _SEED_ACCOUNTS,
-    SEED_LABELS as _SEED_LABELS,
     SEED_COLORS as _SEED_COLORS,
-    EXTRA_COLORS as _EXTRA_COLORS,
+    SEED_LABELS as _SEED_LABELS,
     dump_database,
-    validate_payload,
     restore_database,
+    validate_payload,
 )
+from llm_parser import LLMExtractionError, extract_statement_lines_llm, is_llm_configured
+from pdf_parser import extract_statement_lines
 
-from dateutil.relativedelta import relativedelta  # type: ignore
-
-from calendar import monthrange
-
-from flask import Flask, Response, jsonify, redirect, render_template, request, url_for
+load_dotenv()
 
 app = Flask(__name__)
 DB_PATH = Path(os.environ.get("FINANCE_DB_PATH") or (Path(__file__).parent / "data" / "finances.db"))
@@ -72,10 +69,7 @@ def init_db():
     conn.commit()
 
     # Round any pre-existing balances to the nearest cent (fixes float drift from formula entry/imports)
-    numeric_cols = [
-        c[1] for c in conn.execute("PRAGMA table_info(monthly_snapshots)").fetchall()
-        if c[2] == "REAL"
-    ]
+    numeric_cols = [c[1] for c in conn.execute("PRAGMA table_info(monthly_snapshots)").fetchall() if c[2] == "REAL"]
     for col in numeric_cols:
         conn.execute(f'UPDATE monthly_snapshots SET "{col}" = ROUND("{col}", 2) WHERE "{col}" IS NOT NULL')
     conn.commit()
@@ -115,18 +109,14 @@ def get_months_data(all_accts):
 
 def all_snapshots():
     conn = get_db()
-    rows = conn.execute(
-        "SELECT * FROM monthly_snapshots ORDER BY date"
-    ).fetchall()
+    rows = conn.execute("SELECT * FROM monthly_snapshots ORDER BY date").fetchall()
     conn.close()
     return [dict(r) for r in rows]
 
 
 def latest_snapshot():
     conn = get_db()
-    row = conn.execute(
-        "SELECT * FROM monthly_snapshots ORDER BY date DESC LIMIT 1"
-    ).fetchone()
+    row = conn.execute("SELECT * FROM monthly_snapshots ORDER BY date DESC LIMIT 1").fetchone()
     conn.close()
     return dict(row) if row else {}
 
@@ -139,10 +129,10 @@ def index():
 
     active_accounts = get_active_accounts()
     all_accounts = get_all_accounts()
-    all_assets      = [a for a in all_accounts if a["account_type"] == "asset"]
+    all_assets = [a for a in all_accounts if a["account_type"] == "asset"]
     all_liabilities = [a for a in all_accounts if a["account_type"] == "liability"]
-    all_income      = [a for a in all_accounts if a["account_type"] == "income"]
-    all_expenses    = [a for a in all_accounts if a["account_type"] == "expense"]
+    all_income = [a for a in all_accounts if a["account_type"] == "income"]
+    all_expenses = [a for a in all_accounts if a["account_type"] == "expense"]
 
     dates = [r["date"][:7] for r in rows]
     net_worths = [r["net_worth"] for r in rows]
@@ -159,11 +149,11 @@ def index():
         if a.get("account_type") == "asset" and latest.get(a["key"]) and latest.get(a["key"]) > 0
     }
 
-    active_income    = [a for a in active_accounts if a["account_type"] == "income"]
-    active_expenses   = [a for a in active_accounts if a["account_type"] == "expense"]
-    total_income     = sum(latest.get(a["key"]) or 0 for a in active_income)
-    total_expenses   = sum(latest.get(a["key"]) or 0 for a in active_expenses)
-    net_cash_flow    = total_income - total_expenses if (total_income or total_expenses) else None
+    active_income = [a for a in active_accounts if a["account_type"] == "income"]
+    active_expenses = [a for a in active_accounts if a["account_type"] == "expense"]
+    total_income = sum(latest.get(a["key"]) or 0 for a in active_income)
+    total_expenses = sum(latest.get(a["key"]) or 0 for a in active_expenses)
+    net_cash_flow = total_income - total_expenses if (total_income or total_expenses) else None
 
     chart_data = json.dumps({"dates": dates, "net_worths": net_worths})
 
@@ -200,10 +190,10 @@ def projected():
 @app.route("/entry", methods=["GET", "POST"])
 def entry():
     active_accounts = get_active_accounts()
-    active_assets      = [a for a in active_accounts if a["account_type"] == "asset"]
+    active_assets = [a for a in active_accounts if a["account_type"] == "asset"]
     active_liabilities = [a for a in active_accounts if a["account_type"] == "liability"]
-    active_income        = [a for a in active_accounts if a["account_type"] == "income"]
-    active_expenses      = [a for a in active_accounts if a["account_type"] == "expense"]
+    active_income = [a for a in active_accounts if a["account_type"] == "income"]
+    active_expenses = [a for a in active_accounts if a["account_type"] == "expense"]
     active_miscellaneous = [a for a in active_accounts if a["account_type"] == "miscellaneous"]
 
     month_options = {}
@@ -213,10 +203,12 @@ def entry():
         year = _cur.strftime("%Y")
         if year not in month_options:
             month_options[year] = []
-        month_options[year].append({
-            "value": _cur.strftime("%Y-%m"),
-            "label": _cur.strftime("%B %Y"),
-        })
+        month_options[year].append(
+            {
+                "value": _cur.strftime("%Y-%m"),
+                "label": _cur.strftime("%B %Y"),
+            }
+        )
         _cur -= relativedelta(months=1)
 
     with get_db() as _em_conn:
@@ -264,9 +256,9 @@ def entry():
 
         def evaluate_formula(s):
             s = s.strip().replace("$", "").replace(",", "").replace(" ", "")
-            if not re.match(r'^[+\-]?\d+(\.\d+)?([+\-]\d+(\.\d+)?)*$', s):
+            if not re.match(r"^[+\-]?\d+(\.\d+)?([+\-]\d+(\.\d+)?)*$", s):
                 return None
-            tokens = re.findall(r'[+\-]?\d+(?:\.\d+)?', s)
+            tokens = re.findall(r"[+\-]?\d+(?:\.\d+)?", s)
             return sum(float(t) for t in tokens) if tokens else None
 
         def parse_field(name):
@@ -282,9 +274,7 @@ def entry():
         conn = get_db()
 
         # Read existing record to preserve inactive account data
-        existing = conn.execute(
-            "SELECT * FROM monthly_snapshots WHERE date = ?", (date_str,)
-        ).fetchone()
+        existing = conn.execute("SELECT * FROM monthly_snapshots WHERE date = ?", (date_str,)).fetchone()
         existing_data = dict(existing) if existing else {}
 
         all_accts = get_all_accounts()
@@ -292,7 +282,7 @@ def entry():
 
         data = {
             "date": date_str,
-            "career_label": re.sub(r'[\x00-\x1f\x7f]', '', form.get("career_label", "").strip())[:200] or None,
+            "career_label": re.sub(r"[\x00-\x1f\x7f]", "", form.get("career_label", "").strip())[:200] or None,
         }
 
         for acct in all_accts:
@@ -307,10 +297,10 @@ def entry():
         if net_worth_raw:
             data["net_worth"] = round(net_worth_raw, 2)
         else:
-            asset_total = sum(v for a in all_accts if a["account_type"] == "asset"
-                              for v in [data.get(a["key"])] if v)
-            liab_total  = sum(v for a in all_accts if a["account_type"] == "liability"
-                              for v in [data.get(a["key"])] if v)
+            asset_total = sum(v for a in all_accts if a["account_type"] == "asset" for v in [data.get(a["key"])] if v)
+            liab_total = sum(
+                v for a in all_accts if a["account_type"] == "liability" for v in [data.get(a["key"])] if v
+            )
             net = asset_total - liab_total
             data["net_worth"] = round(net, 2) if (asset_total or liab_total) else None
 
@@ -388,9 +378,7 @@ def api_month_data():
         return jsonify({"exists": False})
     date_str = month_end_date(dt)
     with get_db() as conn:
-        row = conn.execute(
-            "SELECT * FROM monthly_snapshots WHERE date = ?", (date_str,)
-        ).fetchone()
+        row = conn.execute("SELECT * FROM monthly_snapshots WHERE date = ?", (date_str,)).fetchone()
     if row is None:
         return jsonify({"exists": False})
     return jsonify({"exists": True, "data": dict(row)})
@@ -475,19 +463,19 @@ def api_import_snapshots():
             "SELECT id, imported_at, filename, lines FROM import_snapshots WHERE month_date = ? ORDER BY imported_at DESC",
             (date_str,),
         ).fetchall()
-    return jsonify([
-        {"id": r["id"], "imported_at": r["imported_at"], "filename": r["filename"], "lines": json.loads(r["lines"])}
-        for r in rows
-    ])
+    return jsonify(
+        [
+            {"id": r["id"], "imported_at": r["imported_at"], "filename": r["filename"], "lines": json.loads(r["lines"])}
+            for r in rows
+        ]
+    )
 
 
 @app.route("/api/import-snapshots/<int:snapshot_id>", methods=["DELETE"])
 def delete_import_snapshot(snapshot_id):
     updated_balances = {}
     with get_db() as conn:
-        row = conn.execute(
-            "SELECT month_date, lines FROM import_snapshots WHERE id = ?", (snapshot_id,)
-        ).fetchone()
+        row = conn.execute("SELECT month_date, lines FROM import_snapshots WHERE id = ?", (snapshot_id,)).fetchone()
         if row is None:
             return jsonify({"ok": False, "error": "Not found"}), 404
 
@@ -506,9 +494,7 @@ def delete_import_snapshot(snapshot_id):
             deltas[key] = deltas.get(key, 0) + (line.get("amount") or 0)
 
         if deltas:
-            snap_row = conn.execute(
-                "SELECT * FROM monthly_snapshots WHERE date = ?", (row["month_date"],)
-            ).fetchone()
+            snap_row = conn.execute("SELECT * FROM monthly_snapshots WHERE date = ?", (row["month_date"],)).fetchone()
             if snap_row is not None:
                 snap_data = dict(snap_row)
                 accts_by_key = {a["key"]: a for a in get_all_accounts()}
@@ -613,7 +599,7 @@ def toggle_account(key):
 
 @app.route("/accounts/<key>/delete", methods=["POST"])
 def delete_account(key):
-    if not re.match(r'^[a-z][a-z0-9_]*$', key):
+    if not re.match(r"^[a-z][a-z0-9_]*$", key):
         return redirect(url_for("accounts"))
     conn = get_db()
     acct = conn.execute("SELECT id FROM accounts WHERE key = ?", (key,)).fetchone()
@@ -634,8 +620,9 @@ def rename_account(key):
     label = request.form.get("label", "").strip()
     if not label:
         accts = get_all_accounts()
-        return render_template("accounts.html", accounts=accts, months_data=get_months_data(accts),
-                                error="Display name cannot be empty.")
+        return render_template(
+            "accounts.html", accounts=accts, months_data=get_months_data(accts), error="Display name cannot be empty."
+        )
     conn = get_db()
     conn.execute("UPDATE accounts SET label = ? WHERE key = ?", (label, key))
     conn.commit()
@@ -658,9 +645,7 @@ def retype_account(key):
 @app.route("/transactions")
 def transactions():
     conn = get_db()
-    rows = conn.execute(
-        "SELECT id, month_date, filename, lines FROM import_snapshots ORDER BY month_date"
-    ).fetchall()
+    rows = conn.execute("SELECT id, month_date, filename, lines FROM import_snapshots ORDER BY month_date").fetchall()
     conn.close()
 
     txns = []
@@ -673,20 +658,22 @@ def transactions():
             if not isinstance(line, dict):
                 continue
             account_key = line.get("account_key")
-            txns.append({
-                "id": f'{snap["id"]}-{i}',
-                "month": snap["month_date"][:7],
-                "date": line.get("date") or snap["month_date"],
-                "desc": line.get("desc") or "",
-                "amount": line.get("amount"),
-                "direction": line.get("direction"),
-                "account_key": account_key,
-                "account_label": line.get("account_label"),
-                "category_guess": line.get("category_guess"),
-                "source": line.get("source"),
-                "filename": snap["filename"],
-                "skipped": not account_key or account_key == "__skip__",
-            })
+            txns.append(
+                {
+                    "id": f"{snap['id']}-{i}",
+                    "month": snap["month_date"][:7],
+                    "date": line.get("date") or snap["month_date"],
+                    "desc": line.get("desc") or "",
+                    "amount": line.get("amount"),
+                    "direction": line.get("direction"),
+                    "account_key": account_key,
+                    "account_label": line.get("account_label"),
+                    "category_guess": line.get("category_guess"),
+                    "source": line.get("source"),
+                    "filename": snap["filename"],
+                    "skipped": not account_key or account_key == "__skip__",
+                }
+            )
 
     return render_template("transactions.html", transactions=txns, all_accounts=get_all_accounts())
 
@@ -750,8 +737,9 @@ def backup_export():
 def backup_import():
     def render_result(error=None, success=None):
         accts = get_all_accounts()
-        return render_template("accounts.html", accounts=accts, months_data=get_months_data(accts),
-                                error=error, success=success)
+        return render_template(
+            "accounts.html", accounts=accts, months_data=get_months_data(accts), error=error, success=success
+        )
 
     f = request.files.get("backup_file")
     if not f or not f.filename.lower().endswith(".json"):
@@ -788,11 +776,12 @@ init_db()
 
 if __name__ == "__main__":
     import socket
+
     hostname = socket.gethostname()
     try:
         local_ip = socket.gethostbyname(hostname)
     except Exception:
         local_ip = "127.0.0.1"
-    print(f"\n  Local:   http://localhost:5001")
+    print("\n  Local:   http://localhost:5001")
     print(f"  Network: http://{local_ip}:5001  (iPhone on same WiFi)\n")
     app.run(host="0.0.0.0", port=5001, debug=False)

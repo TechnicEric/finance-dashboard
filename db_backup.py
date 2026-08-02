@@ -5,13 +5,14 @@ envelope shape, used by app.py (for /backup/export, /backup/import, and
 init_db()) and by scripts/generate_mock_data.py, so the schema and shape are
 never defined twice.
 """
+
 import json
 import re
 from datetime import datetime
 
 SCHEMA_VERSION = 1
 
-KEY_RE = re.compile(r'^[a-z][a-z0-9_]*$')
+KEY_RE = re.compile(r"^[a-z][a-z0-9_]*$")
 ACCOUNT_TYPES = {"asset", "liability", "income", "expense", "miscellaneous"}
 
 ACCOUNTS_SCHEMA_SQL = """
@@ -76,15 +77,16 @@ _BASE_SNAPSHOT_COLS = {"date", "net_worth", "career_label"}
 def dump_database(conn):
     """Read accounts, monthly_snapshots (dynamic columns via PRAGMA), and
     import_snapshots into one JSON-serializable envelope dict."""
-    accounts = [dict(r) for r in conn.execute(
-        "SELECT key, label, is_active, sort_order, color, account_type FROM accounts ORDER BY sort_order"
-    ).fetchall()]
+    accounts = [
+        dict(r)
+        for r in conn.execute(
+            "SELECT key, label, is_active, sort_order, color, account_type FROM accounts ORDER BY sort_order"
+        ).fetchall()
+    ]
 
     snapshot_cols = [c[1] for c in conn.execute("PRAGMA table_info(monthly_snapshots)").fetchall() if c[1] != "id"]
     col_list = ", ".join(f'"{c}"' for c in snapshot_cols)
-    snapshots = [dict(r) for r in conn.execute(
-        f"SELECT {col_list} FROM monthly_snapshots ORDER BY date"
-    ).fetchall()]
+    snapshots = [dict(r) for r in conn.execute(f"SELECT {col_list} FROM monthly_snapshots ORDER BY date").fetchall()]
 
     imports = []
     for r in conn.execute(

@@ -1,8 +1,7 @@
 """One-time import of finances.csv into SQLite."""
+
 import csv
-import re
 import sqlite3
-import sys
 from datetime import datetime
 from pathlib import Path
 
@@ -84,14 +83,14 @@ def import_csv(conn: sqlite3.Connection):
                    VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?)""",
                 (
                     date,
-                    parse_money(row[2]),   # salary
-                    parse_money(row[3]),   # rent
-                    parse_money(row[4]),   # checking
-                    parse_money(row[5]),   # saving
-                    parse_money(row[6]),   # 401k
-                    parse_money(row[7]),   # roth
-                    parse_money(row[8]),   # hsa
-                    parse_money(row[9]),   # robinhood
+                    parse_money(row[2]),  # salary
+                    parse_money(row[3]),  # rent
+                    parse_money(row[4]),  # checking
+                    parse_money(row[5]),  # saving
+                    parse_money(row[6]),  # 401k
+                    parse_money(row[7]),  # roth
+                    parse_money(row[8]),  # hsa
+                    parse_money(row[9]),  # robinhood
                     parse_money(row[10]),  # crypto
                     parse_money(row[11]),  # car
                     parse_money(row[12]),  # net_worth
@@ -111,9 +110,7 @@ if __name__ == "__main__":
     inserted, skipped = import_csv(conn)
 
     # Verify
-    row = conn.execute(
-        "SELECT COUNT(*), MAX(date), MAX(net_worth) FROM monthly_snapshots"
-    ).fetchone()
+    row = conn.execute("SELECT COUNT(*), MAX(date), MAX(net_worth) FROM monthly_snapshots").fetchone()
     conn.close()
 
     print(f"Imported {inserted} rows ({skipped} skipped)")

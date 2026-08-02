@@ -11,6 +11,7 @@ Usage:
     python scripts/generate_mock_data.py --months 36 --seed 7
     python scripts/generate_mock_data.py --load-into data/finances.mock.db
 """
+
 import argparse
 import json
 import random
@@ -25,12 +26,12 @@ from dateutil.relativedelta import relativedelta  # type: ignore
 sys.path.insert(0, str(Path(__file__).parent.parent))
 
 from db_backup import (  # noqa: E402
-    SCHEMA_VERSION,
-    SEED_LABELS,
-    SEED_COLORS,
     EXTRA_COLORS,
-    validate_payload,
+    SCHEMA_VERSION,
+    SEED_COLORS,
+    SEED_LABELS,
     restore_database,
+    validate_payload,
 )
 
 SEED_ASSET_KEYS = ["checking", "saving", "k401", "roth", "hsa"]
@@ -68,16 +69,28 @@ def build_accounts():
     accounts = []
     order = 0
     for key in SEED_ASSET_KEYS:
-        accounts.append({
-            "key": key, "label": SEED_LABELS[key], "is_active": 1,
-            "sort_order": order, "color": SEED_COLORS[key], "account_type": "asset",
-        })
+        accounts.append(
+            {
+                "key": key,
+                "label": SEED_LABELS[key],
+                "is_active": 1,
+                "sort_order": order,
+                "color": SEED_COLORS[key],
+                "account_type": "asset",
+            }
+        )
         order += 1
     for i, (key, label, account_type) in enumerate(EXTRA_ACCOUNT_SPECS):
-        accounts.append({
-            "key": key, "label": label, "is_active": 1,
-            "sort_order": order, "color": EXTRA_COLORS[i % len(EXTRA_COLORS)], "account_type": account_type,
-        })
+        accounts.append(
+            {
+                "key": key,
+                "label": label,
+                "is_active": 1,
+                "sort_order": order,
+                "color": EXTRA_COLORS[i % len(EXTRA_COLORS)],
+                "account_type": account_type,
+            }
+        )
         order += 1
     return accounts
 
@@ -154,67 +167,270 @@ def build_monthly_snapshots(rng, months):
 # "count" is how many times it repeats when it does (e.g. multiple grocery
 # runs in a month).
 BANK_LINE_TEMPLATES = [
-    dict(desc="PAYROLL DEPOSIT", amount=(3100, 3400), direction="credit",
-         account_key="salary", category="income", freq=1.0, count=(1, 1)),
-    dict(desc="MORTGAGE PAYMENT", amount=(1950, 2050), direction="debit",
-         account_key="mortgage_payment", category="housing", freq=1.0, count=(1, 1)),
-    dict(desc="STUDENT LOAN PAYMENT", amount=(280, 360), direction="debit",
-         account_key="student_loan_payment", category="debt payment", freq=1.0, count=(1, 1)),
-    dict(desc=["WHOLE FOODS MARKET", "TRADER JOE'S", "SAFEWAY", "KROGER"], amount=(25, 140),
-         direction="debit", account_key="groceries", category="groceries", freq=1.0, count=(2, 4)),
-    dict(desc="ONLINE TRANSFER TO SAVINGS", amount=(200, 900), direction="debit",
-         account_key="__skip__", category="transfer", freq=0.6, count=(1, 1)),
-    dict(desc="CREDIT CARD PAYMENT", amount=(400, 1500), direction="debit",
-         account_key="__skip__", category="credit card payment", freq=0.85, count=(1, 1)),
-    dict(desc="SIDE HUSTLE LLC DIRECT DEP", amount=(50, 400), direction="credit",
-         account_key="side_project", category="income", freq=0.5, count=(1, 1)),
-    dict(desc="ATM WITHDRAWAL", amount=(40, 120), direction="debit",
-         account_key="__skip__", category="cash", freq=0.25, count=(1, 1)),
-    dict(desc="INTEREST PAYMENT", amount=(1, 20), direction="credit",
-         account_key="__skip__", category="interest", freq=0.5, count=(1, 1)),
-    dict(desc="VENMO PAYMENT", amount=(15, 150), direction="debit",
-         account_key="__skip__", category="personal", freq=0.3, count=(1, 2)),
+    dict(
+        desc="PAYROLL DEPOSIT",
+        amount=(3100, 3400),
+        direction="credit",
+        account_key="salary",
+        category="income",
+        freq=1.0,
+        count=(1, 1),
+    ),
+    dict(
+        desc="MORTGAGE PAYMENT",
+        amount=(1950, 2050),
+        direction="debit",
+        account_key="mortgage_payment",
+        category="housing",
+        freq=1.0,
+        count=(1, 1),
+    ),
+    dict(
+        desc="STUDENT LOAN PAYMENT",
+        amount=(280, 360),
+        direction="debit",
+        account_key="student_loan_payment",
+        category="debt payment",
+        freq=1.0,
+        count=(1, 1),
+    ),
+    dict(
+        desc=["WHOLE FOODS MARKET", "TRADER JOE'S", "SAFEWAY", "KROGER"],
+        amount=(25, 140),
+        direction="debit",
+        account_key="groceries",
+        category="groceries",
+        freq=1.0,
+        count=(2, 4),
+    ),
+    dict(
+        desc="ONLINE TRANSFER TO SAVINGS",
+        amount=(200, 900),
+        direction="debit",
+        account_key="__skip__",
+        category="transfer",
+        freq=0.6,
+        count=(1, 1),
+    ),
+    dict(
+        desc="CREDIT CARD PAYMENT",
+        amount=(400, 1500),
+        direction="debit",
+        account_key="__skip__",
+        category="credit card payment",
+        freq=0.85,
+        count=(1, 1),
+    ),
+    dict(
+        desc="SIDE HUSTLE LLC DIRECT DEP",
+        amount=(50, 400),
+        direction="credit",
+        account_key="side_project",
+        category="income",
+        freq=0.5,
+        count=(1, 1),
+    ),
+    dict(
+        desc="ATM WITHDRAWAL",
+        amount=(40, 120),
+        direction="debit",
+        account_key="__skip__",
+        category="cash",
+        freq=0.25,
+        count=(1, 1),
+    ),
+    dict(
+        desc="INTEREST PAYMENT",
+        amount=(1, 20),
+        direction="credit",
+        account_key="__skip__",
+        category="interest",
+        freq=0.5,
+        count=(1, 1),
+    ),
+    dict(
+        desc="VENMO PAYMENT",
+        amount=(15, 150),
+        direction="debit",
+        account_key="__skip__",
+        category="personal",
+        freq=0.3,
+        count=(1, 2),
+    ),
 ]
 
 CREDIT_CARD_LINE_TEMPLATES = [
-    dict(desc="NETFLIX.COM", amount=(15.49, 15.49), direction="debit",
-         account_key="subscriptions", category="subscriptions", freq=1.0, count=(1, 1)),
-    dict(desc="SPOTIFY USA", amount=(10.99, 10.99), direction="debit",
-         account_key="subscriptions", category="subscriptions", freq=1.0, count=(1, 1)),
-    dict(desc="ICLOUD STORAGE", amount=(2.99, 9.99), direction="debit",
-         account_key="subscriptions", category="subscriptions", freq=0.4, count=(1, 1)),
-    dict(desc=["CHIPOTLE", "STARBUCKS", "SWEETGREEN", "LOCAL DINER"], amount=(8, 30),
-         direction="debit", account_key="food_and_drink", category="dining", freq=0.9, count=(2, 5)),
-    dict(desc="UBER EATS", amount=(20, 55), direction="debit",
-         account_key="food_and_drink", category="dining", freq=0.4, count=(1, 2)),
-    dict(desc=["AMAZON.COM", "TARGET", "BEST BUY"], amount=(15, 220), direction="debit",
-         account_key="shopping", category="shopping", freq=0.8, count=(1, 3)),
-    dict(desc="SHELL OIL", amount=(35, 70), direction="debit",
-         account_key="__skip__", category="gas", freq=0.6, count=(1, 2)),
-    dict(desc="UBER TRIP", amount=(10, 40), direction="debit",
-         account_key="__skip__", category="transport", freq=0.3, count=(1, 2)),
-    dict(desc="PLANET FITNESS", amount=(25, 25), direction="debit",
-         account_key="health", category="fitness", freq=0.7, count=(1, 1)),
-    dict(desc="CVS PHARMACY", amount=(10, 60), direction="debit",
-         account_key="health", category="health", freq=0.5, count=(1, 1)),
-    dict(desc="ELECTRIC COMPANY", amount=(70, 160), direction="debit",
-         account_key="__skip__", category="utilities", freq=1.0, count=(1, 1)),
-    dict(desc="COMCAST XFINITY", amount=(75, 110), direction="debit",
-         account_key="__skip__", category="utilities", freq=0.9, count=(1, 1)),
-    dict(desc="VERIZON WIRELESS", amount=(85, 120), direction="debit",
-         account_key="__skip__", category="utilities", freq=0.9, count=(1, 1)),
-    dict(desc="DELTA AIR LINES", amount=(200, 650), direction="debit",
-         account_key="travel", category="travel", freq=0.1, count=(1, 1)),
-    dict(desc="MARRIOTT HOTELS", amount=(150, 500), direction="debit",
-         account_key="travel", category="travel", freq=0.08, count=(1, 1)),
-    dict(desc="AMC THEATRES", amount=(12, 45), direction="debit",
-         account_key="entertainment", category="entertainment", freq=0.3, count=(1, 1)),
-    dict(desc="TICKETMASTER", amount=(40, 200), direction="debit",
-         account_key="entertainment", category="entertainment", freq=0.15, count=(1, 1)),
-    dict(desc="STEAM GAMES", amount=(5, 60), direction="debit",
-         account_key="entertainment", category="entertainment", freq=0.2, count=(1, 1)),
-    dict(desc="REFUND - AMAZON.COM", amount=(10, 60), direction="credit",
-         account_key="__skip__", category="refund", freq=0.15, count=(1, 1)),
+    dict(
+        desc="NETFLIX.COM",
+        amount=(15.49, 15.49),
+        direction="debit",
+        account_key="subscriptions",
+        category="subscriptions",
+        freq=1.0,
+        count=(1, 1),
+    ),
+    dict(
+        desc="SPOTIFY USA",
+        amount=(10.99, 10.99),
+        direction="debit",
+        account_key="subscriptions",
+        category="subscriptions",
+        freq=1.0,
+        count=(1, 1),
+    ),
+    dict(
+        desc="ICLOUD STORAGE",
+        amount=(2.99, 9.99),
+        direction="debit",
+        account_key="subscriptions",
+        category="subscriptions",
+        freq=0.4,
+        count=(1, 1),
+    ),
+    dict(
+        desc=["CHIPOTLE", "STARBUCKS", "SWEETGREEN", "LOCAL DINER"],
+        amount=(8, 30),
+        direction="debit",
+        account_key="food_and_drink",
+        category="dining",
+        freq=0.9,
+        count=(2, 5),
+    ),
+    dict(
+        desc="UBER EATS",
+        amount=(20, 55),
+        direction="debit",
+        account_key="food_and_drink",
+        category="dining",
+        freq=0.4,
+        count=(1, 2),
+    ),
+    dict(
+        desc=["AMAZON.COM", "TARGET", "BEST BUY"],
+        amount=(15, 220),
+        direction="debit",
+        account_key="shopping",
+        category="shopping",
+        freq=0.8,
+        count=(1, 3),
+    ),
+    dict(
+        desc="SHELL OIL",
+        amount=(35, 70),
+        direction="debit",
+        account_key="__skip__",
+        category="gas",
+        freq=0.6,
+        count=(1, 2),
+    ),
+    dict(
+        desc="UBER TRIP",
+        amount=(10, 40),
+        direction="debit",
+        account_key="__skip__",
+        category="transport",
+        freq=0.3,
+        count=(1, 2),
+    ),
+    dict(
+        desc="PLANET FITNESS",
+        amount=(25, 25),
+        direction="debit",
+        account_key="health",
+        category="fitness",
+        freq=0.7,
+        count=(1, 1),
+    ),
+    dict(
+        desc="CVS PHARMACY",
+        amount=(10, 60),
+        direction="debit",
+        account_key="health",
+        category="health",
+        freq=0.5,
+        count=(1, 1),
+    ),
+    dict(
+        desc="ELECTRIC COMPANY",
+        amount=(70, 160),
+        direction="debit",
+        account_key="__skip__",
+        category="utilities",
+        freq=1.0,
+        count=(1, 1),
+    ),
+    dict(
+        desc="COMCAST XFINITY",
+        amount=(75, 110),
+        direction="debit",
+        account_key="__skip__",
+        category="utilities",
+        freq=0.9,
+        count=(1, 1),
+    ),
+    dict(
+        desc="VERIZON WIRELESS",
+        amount=(85, 120),
+        direction="debit",
+        account_key="__skip__",
+        category="utilities",
+        freq=0.9,
+        count=(1, 1),
+    ),
+    dict(
+        desc="DELTA AIR LINES",
+        amount=(200, 650),
+        direction="debit",
+        account_key="travel",
+        category="travel",
+        freq=0.1,
+        count=(1, 1),
+    ),
+    dict(
+        desc="MARRIOTT HOTELS",
+        amount=(150, 500),
+        direction="debit",
+        account_key="travel",
+        category="travel",
+        freq=0.08,
+        count=(1, 1),
+    ),
+    dict(
+        desc="AMC THEATRES",
+        amount=(12, 45),
+        direction="debit",
+        account_key="entertainment",
+        category="entertainment",
+        freq=0.3,
+        count=(1, 1),
+    ),
+    dict(
+        desc="TICKETMASTER",
+        amount=(40, 200),
+        direction="debit",
+        account_key="entertainment",
+        category="entertainment",
+        freq=0.15,
+        count=(1, 1),
+    ),
+    dict(
+        desc="STEAM GAMES",
+        amount=(5, 60),
+        direction="debit",
+        account_key="entertainment",
+        category="entertainment",
+        freq=0.2,
+        count=(1, 1),
+    ),
+    dict(
+        desc="REFUND - AMAZON.COM",
+        amount=(10, 60),
+        direction="credit",
+        account_key="__skip__",
+        category="refund",
+        freq=0.15,
+        count=(1, 1),
+    ),
 ]
 
 
@@ -237,19 +453,23 @@ def build_statement_lines(rng, templates, dt, labels, source, latest_allowed):
             amount = round(rng.uniform(lo, hi), 2)
             direction = tmpl["direction"]
             account_key = tmpl["account_key"]
-            lines.append({
-                "desc": desc,
-                "amount": amount,
-                "raw": ("+" if direction == "credit" else "-") + f"${amount:,.2f}",
-                "account_key": account_key,
-                "account_label": labels.get(account_key),
-                "date": random_date_in_month(rng, dt, latest_allowed),
-                "direction": direction,
-                "source": source,
-                "category_guess": tmpl["category"],
-                "confidence": rng.choices(["high", "medium", "low"], weights=[6, 3, 1])[0] if source == "llm" else None,
-            })
-    lines.sort(key=lambda l: l["date"])
+            lines.append(
+                {
+                    "desc": desc,
+                    "amount": amount,
+                    "raw": ("+" if direction == "credit" else "-") + f"${amount:,.2f}",
+                    "account_key": account_key,
+                    "account_label": labels.get(account_key),
+                    "date": random_date_in_month(rng, dt, latest_allowed),
+                    "direction": direction,
+                    "source": source,
+                    "category_guess": tmpl["category"],
+                    "confidence": rng.choices(["high", "medium", "low"], weights=[6, 3, 1])[0]
+                    if source == "llm"
+                    else None,
+                }
+            )
+    lines.sort(key=lambda line: line["date"])
     return lines
 
 
@@ -267,23 +487,27 @@ def build_import_snapshots(rng, months, accounts, statement_months):
 
         bank_source = rng.choices(["llm", "text"], weights=[7, 3])[0]
         bank_lines = build_statement_lines(rng, BANK_LINE_TEMPLATES, dt, labels, bank_source, today)
-        snapshots.append({
-            "month_date": month_date,
-            "imported_at": datetime.now().isoformat(),
-            "filename": f"statement-{month_key}.pdf",
-            "lines": bank_lines,
-        })
+        snapshots.append(
+            {
+                "month_date": month_date,
+                "imported_at": datetime.now().isoformat(),
+                "filename": f"statement-{month_key}.pdf",
+                "lines": bank_lines,
+            }
+        )
 
         if rng.random() < 0.75:
             use_csv = rng.random() < 0.4
             cc_source = "csv" if use_csv else rng.choices(["llm", "text"], weights=[7, 3])[0]
             cc_lines = build_statement_lines(rng, CREDIT_CARD_LINE_TEMPLATES, dt, labels, cc_source, today)
-            snapshots.append({
-                "month_date": month_date,
-                "imported_at": datetime.now().isoformat(),
-                "filename": f"credit-card-{month_key}.{'csv' if use_csv else 'pdf'}",
-                "lines": cc_lines,
-            })
+            snapshots.append(
+                {
+                    "month_date": month_date,
+                    "imported_at": datetime.now().isoformat(),
+                    "filename": f"credit-card-{month_key}.{'csv' if use_csv else 'pdf'}",
+                    "lines": cc_lines,
+                }
+            )
     return snapshots
 
 
@@ -308,8 +532,12 @@ def main():
     parser.add_argument("--out", default="mock_data/sample_finances.json", help="Path to write the JSON envelope")
     parser.add_argument("--months", type=int, default=30, help="Number of months of history to generate")
     parser.add_argument("--seed", type=int, default=42, help="RNG seed, for reproducible output")
-    parser.add_argument("--statement-months", type=int, default=18,
-                         help="Number of recent months to generate imported statements/transactions for")
+    parser.add_argument(
+        "--statement-months",
+        type=int,
+        default=18,
+        help="Number of recent months to generate imported statements/transactions for",
+    )
     parser.add_argument("--load-into", help="Also (or instead) materialize a ready-to-use SQLite file at this path")
     args = parser.parse_args()
 

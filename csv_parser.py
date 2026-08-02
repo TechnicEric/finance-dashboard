@@ -2,7 +2,7 @@ import csv
 import io
 import re
 
-PAREN_NEG_RE = re.compile(r'^\((.+)\)$')
+PAREN_NEG_RE = re.compile(r"^\((.+)\)$")
 
 DESC_ALIASES = ["merchant", "description", "payee", "name", "memo"]
 DATE_ALIASES = ["transaction date", "date", "trans date", "posted date", "post date"]
@@ -23,9 +23,9 @@ def _find_column(fieldnames_lower: dict, aliases: list[str]) -> str | None:
 
 def _parse_money(raw: str) -> float:
     s = raw.strip()
-    negative = s.startswith('-') or bool(PAREN_NEG_RE.match(s))
-    s = PAREN_NEG_RE.sub(r'\1', s)
-    s = re.sub(r'[+\-\s$,]', '', s)
+    negative = s.startswith("-") or bool(PAREN_NEG_RE.match(s))
+    s = PAREN_NEG_RE.sub(r"\1", s)
+    s = re.sub(r"[+\-\s$,]", "", s)
     if not s:
         raise ValueError("empty amount")
     val = float(s)
@@ -37,6 +37,7 @@ def _parse_date(raw: str):
     if not s:
         return None
     import datetime as _datetime
+
     for fmt in _DATE_FORMATS:
         try:
             return _datetime.datetime.strptime(s, fmt).strftime("%Y-%m-%d")
@@ -99,18 +100,20 @@ def extract_statement_lines_csv(csv_bytes: bytes) -> list[dict]:
             category_guess = (row.get(category_col, "") or "").strip().lower() or None if category_col else None
             sign = "-" if direction == "credit" else ""
 
-            results.append({
-                "desc": desc,
-                "amount": amount,
-                "raw": f"{sign}${amount:,.2f}",
-                "page": None,
-                "source": "csv",
-                "skip_hint": False,
-                "date": date,
-                "direction": direction,
-                "category_guess": category_guess,
-                "confidence": None,
-            })
+            results.append(
+                {
+                    "desc": desc,
+                    "amount": amount,
+                    "raw": f"{sign}${amount:,.2f}",
+                    "page": None,
+                    "source": "csv",
+                    "skip_hint": False,
+                    "date": date,
+                    "direction": direction,
+                    "category_guess": category_guess,
+                    "confidence": None,
+                }
+            )
         except Exception:
             continue
 

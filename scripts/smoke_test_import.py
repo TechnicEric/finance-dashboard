@@ -6,17 +6,18 @@ Prints heuristic (pdf_parser) results always. If ANTHROPIC_API_KEY is set, also
 prints the redacted text that would be sent to Claude and the resulting LLM
 extraction, side by side for comparison against the real statement.
 """
+
 import sys
 from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).parent.parent))
 
-from dotenv import load_dotenv
+from dotenv import load_dotenv  # noqa: E402
 
 load_dotenv()
 
-from pdf_parser import extract_statement_lines
-import llm_parser
+import llm_parser  # noqa: E402
+from pdf_parser import extract_statement_lines  # noqa: E402
 
 
 def main():
@@ -45,7 +46,9 @@ def main():
         for line in llm_parser.extract_statement_lines_llm(pdf_bytes):
             flag = " [skip]" if line["skip_hint"] else ""
             date = line["date"] or "----------"
-            print(f"  p{line['page']:<3} {date}  {line['raw']:>12}  ({line['direction']:>6})  {line['desc']}{flag}  conf={line['confidence']} cat={line['category_guess']}")
+            print(
+                f"  p{line['page']:<3} {date}  {line['raw']:>12}  ({line['direction']:>6})  {line['desc']}{flag}  conf={line['confidence']} cat={line['category_guess']}"
+            )
     except llm_parser.LLMExtractionError as e:
         print(f"  LLM extraction failed: {e}")
 
