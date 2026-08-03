@@ -53,7 +53,7 @@
 </div>
 
 <div class="card">
-  <h2 id="breakdown-heading">Account Breakdown — {{ latest.date[:7] if latest.date else "—" }}</h2>
+  <h2 id="breakdown-heading">Asset Breakdown — {{ latest.date[:7] if latest.date else "—" }}</h2>
   <div class="chart-grid-2col">
     <div>
       <div class="chart-container" id="breakdown-chart"></div>
@@ -68,7 +68,7 @@
 
 {% if all_liabilities %}
 <div class="card">
-  <h2 id="liability-breakdown-heading">Liability Breakdown — {{ latest.date[:7] if latest.date else "—" }}</h2>
+  <h2 id="liability-breakdown-heading">Debt Breakdown — {{ latest.date[:7] if latest.date else "—" }}</h2>
   <div class="chart-grid-2col">
     <div>
       <div class="chart-container" id="liability-breakdown-chart"></div>
@@ -354,13 +354,13 @@ function updateForMonth(idx) {
   }
 
   // Heading
-  document.getElementById('breakdown-heading').textContent = 'Account Breakdown — ' + dateLabel;
+  document.getElementById('breakdown-heading').textContent = 'Asset Breakdown — ' + dateLabel;
 
   // Donut — assets only (liabilities reduce net worth, not components of it)
   renderBreakdownDonut('breakdown-chart', snap, ALL_ASSETS, true);
 
   if (ALL_LIABILITIES.length) {
-    document.getElementById('liability-breakdown-heading').textContent = 'Liability Breakdown — ' + dateLabel;
+    document.getElementById('liability-breakdown-heading').textContent = 'Debt Breakdown — ' + dateLabel;
     renderBreakdownDonut('liability-breakdown-chart', snap, ALL_LIABILITIES, true);
   }
 

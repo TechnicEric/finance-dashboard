@@ -1,10 +1,13 @@
 {% extends "base.html" %}
 {% block content %}
 
-{% macro account_section(title, subtitle, accounts, heading_color=None) %}
-<div style="border-top: 1px solid #2a2d3a; margin: 24px 0;"></div>
-<h2 style="margin-bottom:4px{% if heading_color %};color:{{ heading_color }}{% endif %}">{{ title }}</h2>
-{% if subtitle %}<p class="hint" style="margin-bottom:16px">{{ subtitle }}</p>{% endif %}
+{% macro account_section(title, subtitle, accounts, heading_color="var(--accent)") %}
+<div style="border-top: 3px solid var(--border); margin: 36px 0 18px;"></div>
+<div style="display:flex;align-items:center;gap:10px;margin-bottom:4px">
+  <div style="width:5px;height:20px;border-radius:3px;background:{{ heading_color }};flex-shrink:0"></div>
+  <h2 style="margin:0;font-size:0.95rem;font-weight:800;letter-spacing:0.07em;color:{{ heading_color }}">{{ title }}</h2>
+</div>
+{% if subtitle %}<p class="hint" style="margin:0 0 16px 15px">{{ subtitle }}</p>{% endif %}
 <div class="account-grid">
   {% for acct in accounts %}
   <div class="account-row">
@@ -49,6 +52,7 @@
 {% endmacro %}
 
 <style>
+  .form-grid select, .form-grid input { height:44px; box-sizing:border-box; }
   .account-grid { display:grid; grid-template-columns:repeat(auto-fit,minmax(260px,1fr)); gap:16px; }
   .account-row { background:var(--bg); border:1px solid var(--border); border-radius:8px; padding:12px 14px; }
   .account-row-head { display:flex; justify-content:space-between; align-items:baseline; gap:8px; margin-bottom:6px; }
@@ -75,8 +79,10 @@
   .add-txn-row { display:flex; gap:10px; flex-wrap:wrap; align-items:flex-end; margin-top:14px; }
   .add-txn-field label { display:block; font-size:0.7rem; color:var(--muted); margin-bottom:4px;
       text-transform:uppercase; letter-spacing:0.05em; }
-  .add-txn-field input, .add-txn-field select { width:100%; background:var(--bg); border:1px solid var(--border);
-      border-radius:8px; padding:8px 10px; color:var(--text); font-size:0.85rem; }
+  .add-txn-field input, .add-txn-field select { width:100%; height:38px; min-height:38px; max-height:38px;
+      box-sizing:border-box; background:var(--bg); border:1px solid var(--border); border-radius:8px;
+      padding:8px 10px; color:var(--text); font-size:0.85rem; line-height:1.2; }
+  .add-txn-field input[type="date"] { -webkit-appearance:none; appearance:none; }
   .add-txn-submit { background:var(--accent); color:white; border:none; border-radius:8px; padding:9px 20px;
       font-size:0.85rem; font-weight:600; cursor:pointer; white-space:nowrap; }
 </style>
@@ -188,21 +194,21 @@
     </div>
 
     {% if active_income %}
-    {{ account_section("Income", "Income sources (salary, freelance, rental income, etc.)", active_income) }}
+    {{ account_section("Income", "Income sources (salary, freelance, rental income, etc.)", active_income, "var(--green)") }}
     {% endif %}
 
     {% if active_expenses %}
-    {{ account_section("Expenses", "Monthly recurring costs (rent, subscriptions, etc.)", active_expenses) }}
+    {{ account_section("Expenses", "Monthly recurring costs (rent, subscriptions, etc.)", active_expenses, "#f59e0b") }}
     {% endif %}
 
-    {% if active_miscellaneous %}
-    {{ account_section("Miscellaneous", "Anything that doesn't fit elsewhere. Tracked over time, but not included in net worth or cash flow.", active_miscellaneous) }}
-    {% endif %}
-
-    {{ account_section("Account Balances", None, active_assets) }}
+    {{ account_section("Assets", None, active_assets, "var(--accent)") }}
 
     {% if active_liabilities %}
     {{ account_section("Debts", "Balances here are subtracted from assets to compute net worth.", active_liabilities, "#ef4444") }}
+    {% endif %}
+
+    {% if active_miscellaneous %}
+    {{ account_section("Miscellaneous", "Anything that doesn't fit elsewhere. Tracked over time, but not included in net worth or cash flow.", active_miscellaneous, "var(--accent2)") }}
     {% endif %}
 
     <div style="border-top: 1px solid #2a2d3a; margin: 24px 0;"></div>
