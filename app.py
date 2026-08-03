@@ -152,12 +152,18 @@ def latest_snapshot():
     return dict(row) if row else {}
 
 
+def _has_data(row):
+    """Return True if a monthly_snapshots row has any recorded value beyond its date/label."""
+    return any(v is not None for k, v in row.items() if k not in ("id", "date", "career_label"))
+
+
 @app.route("/")
 def index():
     """Render the net-worth dashboard with the latest snapshot, charts, and breakdowns."""
     rows = all_snapshots()
-    latest = rows[-1] if rows else {}
-    prev = rows[-2] if len(rows) >= 2 else {}
+    rows_with_data = [r for r in rows if _has_data(r)]
+    latest = rows_with_data[-1] if rows_with_data else (rows[-1] if rows else {})
+    prev = rows_with_data[-2] if len(rows_with_data) >= 2 else {}
 
     active_accounts = get_active_accounts()
     all_accounts = get_all_accounts()

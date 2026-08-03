@@ -257,7 +257,12 @@ function renderBreakdownDonut(containerId, snap, accountList, isUpdate) {
   }
 }
 
-const initSnap = allData.length ? allData[allData.length - 1] : {};
+function hasData(snap) {
+  return Object.keys(snap).some(k => !['id', 'date', 'career_label'].includes(k) && snap[k] != null);
+}
+let initIdx = allData.length - 1;
+while (initIdx > 0 && !hasData(allData[initIdx])) initIdx--;
+const initSnap = allData.length ? allData[initIdx] : {};
 renderBreakdownDonut('breakdown-chart', initSnap, ALL_ASSETS, false);
 if (ALL_LIABILITIES.length) renderBreakdownDonut('liability-breakdown-chart', initSnap, ALL_LIABILITIES, false);
 
