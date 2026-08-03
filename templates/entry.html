@@ -82,70 +82,6 @@
 </style>
 
 <div class="card">
-  <div style="margin-bottom:20px">
-    <button type="button" id="import-btn"
-            style="background:var(--surface);border:1px solid var(--border);color:var(--text);
-                   border-radius:8px;padding:10px 20px;font-size:0.875rem;font-weight:600;cursor:pointer">
-      Import Statement
-    </button>
-    <div style="margin-top:6px;font-size:0.75rem;color:var(--muted)">Accepts PDF or CSV</div>
-    <input type="file" id="statement-file" accept=".pdf,.csv" style="display:none">
-  </div>
-
-  <div id="import-panel" style="display:none;border:1px solid var(--border);border-radius:var(--radius);
-       background:var(--bg);margin-bottom:24px;overflow:hidden">
-    <div style="display:flex;align-items:center;justify-content:space-between;
-         padding:14px 16px;border-bottom:1px solid var(--border)">
-      <span style="font-size:0.75rem;font-weight:600;text-transform:uppercase;
-           letter-spacing:0.08em;color:var(--muted)">
-        Extracted Lines &mdash; <span id="import-count">0</span>
-      </span>
-      <div style="display:flex;gap:8px;align-items:center">
-        <button type="button" id="apply-btn"
-                style="background:var(--accent);color:white;border:none;border-radius:6px;
-                       padding:8px 18px;font-size:0.85rem;font-weight:600;cursor:pointer">
-          Save Import
-        </button>
-        <button type="button" id="import-close"
-                style="background:transparent;border:none;color:var(--muted);cursor:pointer;
-                       font-size:1.2rem;padding:4px 8px;line-height:1">&times;</button>
-      </div>
-    </div>
-    <div id="import-loading" style="display:none;padding:32px;text-align:center;color:var(--muted);font-size:0.875rem">
-      Parsing statement&hellip;
-    </div>
-    <div id="import-error" style="display:none;padding:14px 16px;color:#f87171;font-size:0.875rem;
-         background:rgba(239,68,68,0.08);border-bottom:1px solid var(--border)"></div>
-    <div id="import-warning" style="display:none;padding:14px 16px;color:#d97706;font-size:0.875rem;
-         background:rgba(217,119,6,0.08);border-bottom:1px solid var(--border)"></div>
-    <div style="max-height:360px;overflow-y:auto">
-      <table id="import-table" style="display:none;width:100%;border-collapse:collapse;font-size:0.875rem">
-        <thead style="position:sticky;top:0;background:var(--surface)">
-          <tr>
-            <th style="padding:10px 16px;text-align:left;font-size:0.72rem;font-weight:600;
-                 text-transform:uppercase;letter-spacing:0.07em;color:var(--muted)">Description</th>
-            <th style="padding:10px 16px;text-align:left;font-size:0.72rem;font-weight:600;
-                 text-transform:uppercase;letter-spacing:0.07em;color:var(--muted);white-space:nowrap">Date</th>
-            <th style="padding:10px 16px;text-align:right;font-size:0.72rem;font-weight:600;
-                 text-transform:uppercase;letter-spacing:0.07em;color:var(--muted);white-space:nowrap">Amount</th>
-            <th style="padding:10px 16px;font-size:0.72rem;font-weight:600;
-                 text-transform:uppercase;letter-spacing:0.07em;color:var(--muted)">Assign To</th>
-          </tr>
-        </thead>
-        <tbody id="import-tbody"></tbody>
-      </table>
-    </div>
-  </div>
-
-  <div id="import-history-panel" style="display:none;border:1px solid var(--border);border-radius:var(--radius);
-       background:var(--bg);margin-bottom:24px;overflow:hidden">
-    <div style="padding:14px 16px;border-bottom:1px solid var(--border)">
-      <span style="font-size:0.75rem;font-weight:600;text-transform:uppercase;
-           letter-spacing:0.08em;color:var(--muted)">Imported Statements</span>
-    </div>
-    <div id="import-history-content"></div>
-  </div>
-
   {% if editing %}
   <h2>Edit Snapshot — {{ editing.date[:7] }}</h2>
   {% else %}
@@ -185,6 +121,70 @@
                placeholder="e.g. New job, moved cities, got married">
         <div class="hint">Optional — marks a life milestone on charts</div>
       </div>
+    </div>
+
+    <div style="margin-bottom:20px">
+      <button type="button" id="import-btn"
+              style="background:var(--surface);border:1px solid var(--border);color:var(--text);
+                     border-radius:8px;padding:10px 20px;font-size:0.875rem;font-weight:600;cursor:pointer">
+        Import Statement
+      </button>
+      <div style="margin-top:6px;font-size:0.75rem;color:var(--muted)">Accepts PDF or CSV</div>
+      <input type="file" id="statement-file" accept=".pdf,.csv" style="display:none">
+    </div>
+
+    <div id="import-panel" style="display:none;border:1px solid var(--border);border-radius:var(--radius);
+         background:var(--bg);margin-bottom:24px;overflow:hidden">
+      <div style="display:flex;align-items:center;justify-content:space-between;
+           padding:14px 16px;border-bottom:1px solid var(--border)">
+        <span style="font-size:0.75rem;font-weight:600;text-transform:uppercase;
+             letter-spacing:0.08em;color:var(--muted)">
+          Extracted Lines &mdash; <span id="import-count">0</span>
+        </span>
+        <div style="display:flex;gap:8px;align-items:center">
+          <button type="button" id="apply-btn"
+                  style="background:var(--accent);color:white;border:none;border-radius:6px;
+                         padding:8px 18px;font-size:0.85rem;font-weight:600;cursor:pointer">
+            Save Import
+          </button>
+          <button type="button" id="import-close"
+                  style="background:transparent;border:none;color:var(--muted);cursor:pointer;
+                         font-size:1.2rem;padding:4px 8px;line-height:1">&times;</button>
+        </div>
+      </div>
+      <div id="import-loading" style="display:none;padding:32px;text-align:center;color:var(--muted);font-size:0.875rem">
+        Parsing statement&hellip;
+      </div>
+      <div id="import-error" style="display:none;padding:14px 16px;color:#f87171;font-size:0.875rem;
+           background:rgba(239,68,68,0.08);border-bottom:1px solid var(--border)"></div>
+      <div id="import-warning" style="display:none;padding:14px 16px;color:#d97706;font-size:0.875rem;
+           background:rgba(217,119,6,0.08);border-bottom:1px solid var(--border)"></div>
+      <div style="max-height:360px;overflow-y:auto">
+        <table id="import-table" style="display:none;width:100%;border-collapse:collapse;font-size:0.875rem">
+          <thead style="position:sticky;top:0;background:var(--surface)">
+            <tr>
+              <th style="padding:10px 16px;text-align:left;font-size:0.72rem;font-weight:600;
+                   text-transform:uppercase;letter-spacing:0.07em;color:var(--muted)">Description</th>
+              <th style="padding:10px 16px;text-align:left;font-size:0.72rem;font-weight:600;
+                   text-transform:uppercase;letter-spacing:0.07em;color:var(--muted);white-space:nowrap">Date</th>
+              <th style="padding:10px 16px;text-align:right;font-size:0.72rem;font-weight:600;
+                   text-transform:uppercase;letter-spacing:0.07em;color:var(--muted);white-space:nowrap">Amount</th>
+              <th style="padding:10px 16px;font-size:0.72rem;font-weight:600;
+                   text-transform:uppercase;letter-spacing:0.07em;color:var(--muted)">Assign To</th>
+            </tr>
+          </thead>
+          <tbody id="import-tbody"></tbody>
+        </table>
+      </div>
+    </div>
+
+    <div id="import-history-panel" style="display:none;border:1px solid var(--border);border-radius:var(--radius);
+         background:var(--bg);margin-bottom:24px;overflow:hidden">
+      <div style="padding:14px 16px;border-bottom:1px solid var(--border)">
+        <span style="font-size:0.75rem;font-weight:600;text-transform:uppercase;
+             letter-spacing:0.08em;color:var(--muted)">Imported Statements</span>
+      </div>
+      <div id="import-history-content"></div>
     </div>
 
     {% if active_income %}
