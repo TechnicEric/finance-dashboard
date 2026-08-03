@@ -42,6 +42,7 @@ CAREER_LABELS = ["Software Engineer @ Initech", "Senior Engineer @ Initech", "St
 
 
 def month_end_date(dt):
+    """Return YYYY-MM-DD string for the last day of dt's month."""
     last = monthrange(dt.year, dt.month)[1]
     return f"{dt.year:04d}-{dt.month:02d}-{last:02d}"
 
@@ -66,6 +67,7 @@ EXTRA_ACCOUNT_SPECS = [
 
 
 def build_accounts():
+    """Build the seed asset accounts plus the extra asset/liability/income/expense accounts."""
     accounts = []
     order = 0
     for key in SEED_ASSET_KEYS:
@@ -96,6 +98,7 @@ def build_accounts():
 
 
 def random_walk(rng, start, monthly_drift, noise, months, floor=0.0):
+    """Generate a monthly random-walk series starting at `start`, drifting and noisy each step."""
     values = []
     val = start
     for _ in range(months):
@@ -105,18 +108,28 @@ def random_walk(rng, start, monthly_drift, noise, months, floor=0.0):
 
 
 def build_monthly_snapshots(rng, months):
+    """Generate a monthly_snapshots row per month, with a random-walk balance per account.
+
+    Per-account drift is deliberately much lower than each asset class's
+    "textbook" real-world rate (e.g. property well under typical ~3-4%/yr
+    appreciation). Net worth here is a small residual of much larger assets
+    and debts, so leverage amplifies every drift rate into the net-worth
+    CAGR the Projected tab reads as the historical/default return -- these
+    values are calibrated (empirically, across seeds/month-counts) so that
+    blended net-worth CAGR lands around a realistic ~9%/yr rather than the
+    25-35%+ a naive "market rate" per account would produce.
+
+    Args:
+        rng: A seeded `random.Random` instance for reproducible output.
+        months: Number of months of history to generate, ending this month.
+
+    Returns:
+        A list of monthly_snapshots row dicts, oldest month first.
+    """
     now = datetime.now().replace(day=1)
     dates = [now - relativedelta(months=i) for i in range(months)]
     dates.reverse()
 
-    # Per-account drift is deliberately much lower than each asset class's
-    # "textbook" real-world rate (e.g. property well under typical ~3-4%/yr
-    # appreciation). Net worth here is a small residual of much larger assets
-    # and debts, so leverage amplifies every drift rate into the net-worth
-    # CAGR the Projected tab reads as the historical/default return -- these
-    # values are calibrated (empirically, across seeds/month-counts) so that
-    # blended net-worth CAGR lands around a realistic ~9%/yr rather than the
-    # 25-35%+ a naive "market rate" per account would produce.
     series = {
         "checking": random_walk(rng, 4000, 0.00083, 0.06, months, floor=200),
         "saving": random_walk(rng, 8000, 0.002466, 0.03, months, floor=0),
@@ -435,6 +448,7 @@ CREDIT_CARD_LINE_TEMPLATES = [
 
 
 def random_date_in_month(rng, dt, latest_allowed=None):
+    """Pick a random day within dt's month, capped at `latest_allowed` if it falls in that month."""
     last_day = monthrange(dt.year, dt.month)[1]
     if latest_allowed and dt.year == latest_allowed.year and dt.month == latest_allowed.month:
         last_day = min(last_day, latest_allowed.day)
@@ -443,6 +457,23 @@ def random_date_in_month(rng, dt, latest_allowed=None):
 
 
 def build_statement_lines(rng, templates, dt, labels, source, latest_allowed):
+    """Randomly instantiate line-item templates into concrete statement transaction lines.
+
+    Each template fires with its own probability (`freq`) and, when it does,
+    repeats a random number of times (`count`) within a random amount range.
+
+    Args:
+        rng: A seeded `random.Random` instance for reproducible output.
+        templates: List of line-item template dicts (see `BANK_LINE_TEMPLATES`
+            / `CREDIT_CARD_LINE_TEMPLATES`).
+        dt: The statement's month (used to date each generated line).
+        labels: Mapping of account key to display label.
+        source: Parser source tag to stamp on each line (e.g. "llm", "text", "csv").
+        latest_allowed: Latest datetime a generated line's date may fall on.
+
+    Returns:
+        A list of transaction line dicts, sorted by date.
+    """
     lines = []
     for tmpl in templates:
         if rng.random() > tmpl["freq"]:
@@ -474,6 +505,17 @@ def build_statement_lines(rng, templates, dt, labels, source, latest_allowed):
 
 
 def build_import_snapshots(rng, months, accounts, statement_months):
+    """Generate import_snapshots rows simulating bank and credit-card statement imports.
+
+    Args:
+        rng: A seeded `random.Random` instance for reproducible output.
+        months: Total number of months of history being generated.
+        accounts: List of account dicts (used to label transaction lines).
+        statement_months: Number of most-recent months to generate statements for.
+
+    Returns:
+        A list of import_snapshots row dicts, oldest month first.
+    """
     labels = {a["key"]: a["label"] for a in accounts}
     now = datetime.now().replace(day=1)
     today = datetime.now()
@@ -512,6 +554,20 @@ def build_import_snapshots(rng, months, accounts, statement_months):
 
 
 def generate(months, seed, statement_months=18):
+    """Generate a full mock backup envelope (accounts, snapshots, and imports).
+
+    Args:
+        months: Number of months of net-worth history to generate.
+        seed: RNG seed, for reproducible output.
+        statement_months: Number of most-recent months to generate imported
+            statements/transactions for.
+
+    Returns:
+        A JSON-serializable dict in the same shape as `db_backup.dump_database`.
+
+    Raises:
+        AssertionError: If the generated payload fails `validate_payload`.
+    """
     rng = random.Random(seed)
     accounts = build_accounts()
     payload = {
@@ -528,6 +584,7 @@ def generate(months, seed, statement_months=18):
 
 
 def main():
+    """Parse CLI args, generate mock data, write it to disk, and optionally load it into SQLite."""
     parser = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.ArgumentDefaultsHelpFormatter)
     parser.add_argument("--out", default="mock_data/sample_finances.json", help="Path to write the JSON envelope")
     parser.add_argument("--months", type=int, default=30, help="Number of months of history to generate")

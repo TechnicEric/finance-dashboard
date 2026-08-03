@@ -75,8 +75,19 @@ _BASE_SNAPSHOT_COLS = {"date", "net_worth", "career_label"}
 
 
 def dump_database(conn):
-    """Read accounts, monthly_snapshots (dynamic columns via PRAGMA), and
-    import_snapshots into one JSON-serializable envelope dict."""
+    """Read the full database into one JSON-serializable backup envelope.
+
+    Reads accounts, monthly_snapshots (dynamic columns via PRAGMA), and
+    import_snapshots (with each row's `lines` JSON blob decoded back into
+    a list).
+
+    Args:
+        conn: An open sqlite3 connection.
+
+    Returns:
+        A dict with `schema_version`, `exported_at`, `accounts`,
+        `monthly_snapshots`, and `import_snapshots` keys.
+    """
     accounts = [
         dict(r)
         for r in conn.execute(
@@ -109,8 +120,18 @@ def dump_database(conn):
 
 
 def validate_payload(payload):
-    """Return an error string if payload is malformed, else None. Manual/defensive,
-    consistent with the rest of the codebase (no schema validation library)."""
+    """Validate a backup envelope's shape before it's used to restore the database.
+
+    Manual/defensive validation, consistent with the rest of the codebase
+    (no schema validation library).
+
+    Args:
+        payload: Parsed JSON backup envelope, as produced by `dump_database`.
+
+    Returns:
+        An error string describing the first problem found, or None if the
+        payload is well-formed.
+    """
     if not isinstance(payload, dict):
         return "Backup file must contain a JSON object."
 
@@ -160,11 +181,21 @@ def validate_payload(payload):
 
 
 def restore_database(conn, payload):
-    """Wipe and recreate all 3 tables from a validated payload.
+    """Wipe and recreate all 3 tables from a validated backup payload.
 
-    Caller must have already run validate_payload() and must open `conn`
-    with isolation_level=None (autocommit) so the explicit BEGIN below
-    covers the DROP/CREATE/ALTER DDL statements too, not just the inserts.
+    Adds any account-key or snapshot columns present in the payload but
+    missing from the freshly created `monthly_snapshots` table via
+    `ALTER TABLE`, then inserts all rows, all inside one transaction.
+
+    Args:
+        conn: An open sqlite3 connection with `isolation_level=None`
+            (autocommit) so the explicit BEGIN below covers the
+            DROP/CREATE/ALTER DDL statements too, not just the inserts.
+        payload: A backup envelope already checked by `validate_payload`.
+
+    Raises:
+        Exception: Any error during the restore rolls back the transaction
+            and re-raises, leaving the previous tables intact.
     """
     conn.execute("BEGIN")
     try:

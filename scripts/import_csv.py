@@ -10,6 +10,7 @@ DB_PATH = Path(__file__).parent.parent / "data" / "finances.db"
 
 
 def parse_money(val: str):
+    """Parse a currency string like "$1,234.56" into a float, or None if blank/unparseable."""
     if not val or val.strip() in ("?", ""):
         return None
     cleaned = val.strip().replace("$", "").replace(",", "")
@@ -20,6 +21,7 @@ def parse_money(val: str):
 
 
 def parse_date(val: str):
+    """Parse a "Mon-YY"/"Mon-YYYY" date string into "YYYY-MM-01", or None if unparseable."""
     val = val.strip()
     for fmt in ("%b-%y", "%b-%Y"):
         try:
@@ -31,6 +33,11 @@ def parse_date(val: str):
 
 
 def create_schema(conn: sqlite3.Connection):
+    """Create the (legacy, fixed-column) monthly_snapshots table if it doesn't exist.
+
+    Args:
+        conn: An open sqlite3 connection.
+    """
     conn.executescript("""
         CREATE TABLE IF NOT EXISTS monthly_snapshots (
             id INTEGER PRIMARY KEY AUTOINCREMENT,
@@ -53,6 +60,15 @@ def create_schema(conn: sqlite3.Connection):
 
 
 def import_csv(conn: sqlite3.Connection):
+    """Import rows from the hardcoded `CSV_PATH` into monthly_snapshots.
+
+    Args:
+        conn: An open sqlite3 connection with the schema already created.
+
+    Returns:
+        A tuple of (inserted_count, skipped_count), where rows are skipped
+        when their date column can't be parsed.
+    """
     inserted = 0
     skipped = 0
     current_label = None

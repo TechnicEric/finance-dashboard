@@ -51,6 +51,15 @@ _YEAR_RE = re.compile(r"\b(20\d{2}|19\d{2})\b")
 
 
 def _extract_date(line_text: str, fallback_year) -> str | None:
+    """Find a numeric or month-name date in a line of statement text.
+
+    Args:
+        line_text: A single logical line of extracted PDF text.
+        fallback_year: Year to use when the matched date has none (e.g. "06/02").
+
+    Returns:
+        The date as "YYYY-MM-DD", or None if no date could be found.
+    """
     m = _DATE_NUMERIC_RE.search(line_text)
     if m:
         month, day, year = int(m.group(1)), int(m.group(2)), m.group(3)
@@ -75,6 +84,7 @@ def _extract_date(line_text: str, fallback_year) -> str | None:
 
 
 def _parse_amount(raw: str) -> float:
+    """Parse a currency string like "$1,234.56" or "(12.00)" into a signed float."""
     s = raw.strip()
     negative = s.startswith("-") or bool(PAREN_NEG_RE.match(s))
     s = PAREN_NEG_RE.sub(r"\1", s)
@@ -84,6 +94,21 @@ def _parse_amount(raw: str) -> float:
 
 
 def extract_statement_lines(pdf_bytes: bytes) -> list[dict]:
+    """Extract transaction lines from a bank/credit-card PDF statement.
+
+    Scans each page for a fallback year, then extracts dollar-amount lines
+    page by page via `_extract_page`.
+
+    Args:
+        pdf_bytes: Raw bytes of the uploaded PDF file.
+
+    Returns:
+        A list of dicts, one per detected transaction line, each with keys
+        like `desc`, `amount`, `date`, `direction`, and `category_guess`.
+
+    Raises:
+        ValueError: If the PDF can't be opened or read.
+    """
     results = []
     try:
         with pdfplumber.open(io.BytesIO(pdf_bytes)) as pdf:
@@ -106,6 +131,18 @@ def extract_statement_lines(pdf_bytes: bytes) -> list[dict]:
 
 
 def _extract_page(page, page_num: int, results: list, fallback_year=None):
+    """Find dollar-amount lines on one PDF page and append parsed line dicts to `results`.
+
+    Groups words into logical lines by y-coordinate, then for each line
+    containing a dollar amount, derives a description (line text with the
+    amounts removed) and a date, and appends one result dict per amount found.
+
+    Args:
+        page: A pdfplumber page object to scan.
+        page_num: 1-based page number, recorded on each appended result.
+        results: List to append extracted line dicts to (mutated in place).
+        fallback_year: Year to use for dates that don't include one.
+    """
     words = page.extract_words(keep_blank_chars=False, extra_attrs=["top"])
     if not words:
         return

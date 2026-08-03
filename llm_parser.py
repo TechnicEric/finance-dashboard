@@ -16,19 +16,31 @@ _DIGIT_RUN_RE = re.compile(r"(?<!\d)\d{6,}(?!\d)")
 
 
 class LLMExtractionError(Exception):
-    """Raised whenever the LLM path can't be used or fails; caller falls back to the
-    regex heuristic in pdf_parser.py."""
+    """Raised when the LLM path can't be used or fails; caller falls back to pdf_parser.py."""
 
 
 def is_llm_configured() -> bool:
+    """Return whether an Anthropic API key is available for the LLM parsing path."""
     return bool(os.environ.get("ANTHROPIC_API_KEY"))
 
 
 def _redact(text: str) -> str:
+    """Mask unmasked account/routing-style digit runs (6+ digits) before sending text to the LLM."""
     return _DIGIT_RUN_RE.sub(lambda m: f"[ACCT ...{m.group(0)[-4:]}]", text)
 
 
 def _extract_page_texts(pdf_bytes: bytes):
+    """Extract redacted text per page from a PDF.
+
+    Args:
+        pdf_bytes: Raw bytes of the PDF file.
+
+    Returns:
+        A list of (page_number, redacted_text) tuples for pages with text.
+
+    Raises:
+        LLMExtractionError: If the PDF can't be opened or read.
+    """
     pages = []
     try:
         with pdfplumber.open(io.BytesIO(pdf_bytes)) as pdf:
@@ -42,6 +54,15 @@ def _extract_page_texts(pdf_bytes: bytes):
 
 
 def _chunk_pages(pages, max_chars):
+    """Group (page_number, text) pairs into chunks no larger than `max_chars` each.
+
+    Args:
+        pages: Iterable of (page_number, text) tuples, e.g. from `_extract_page_texts`.
+        max_chars: Maximum total character length per yielded chunk.
+
+    Yields:
+        Lists of (page_number, text) tuples, each within the `max_chars` budget.
+    """
     chunk, size = [], 0
     for n, text in pages:
         if chunk and size + len(text) > max_chars:
@@ -119,6 +140,20 @@ Return strict JSON only, matching the provided schema — no prose, no markdown 
 
 
 def _call_llm(client, page_text_blob: str) -> list:
+    """Send one chunk of statement text to the model and return its parsed transactions.
+
+    Args:
+        client: An `anthropic.Anthropic` client instance.
+        page_text_blob: Redacted page text for one or more pages, concatenated
+            with page markers.
+
+    Returns:
+        The list of transaction dicts from the model's `transactions` field.
+
+    Raises:
+        LLMExtractionError: If the API call fails, the model refuses or
+            truncates its output, or the response can't be parsed.
+    """
     try:
         response = client.messages.create(
             model=MODEL,
@@ -143,10 +178,23 @@ def _call_llm(client, page_text_blob: str) -> list:
 
 
 def extract_statement_lines_llm(pdf_bytes: bytes) -> list:
-    """Returns the same line-item shape as pdf_parser.extract_statement_lines, plus
-    date/direction/category_guess/confidence, with source="llm".
-    Raises LLMExtractionError on any failure — caller is expected to catch and fall
-    back to the heuristic parser."""
+    """Extract transaction lines from a PDF statement using the Anthropic API.
+
+    Redacts account-number-like digit runs before sending text to the model,
+    chunking large statements across multiple calls as needed.
+
+    Args:
+        pdf_bytes: Raw bytes of the uploaded PDF file.
+
+    Returns:
+        The same line-item shape as `pdf_parser.extract_statement_lines`, plus
+        `date`/`direction`/`category_guess`/`confidence`, with `source="llm"`.
+
+    Raises:
+        LLMExtractionError: On any failure (no extractable text, API error,
+            or unparseable response) — caller is expected to catch this and
+            fall back to the heuristic parser.
+    """
     pages = _extract_page_texts(pdf_bytes)
     if not pages:
         raise LLMExtractionError("no extractable text")

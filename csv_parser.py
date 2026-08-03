@@ -15,6 +15,7 @@ _DATE_FORMATS = ["%m/%d/%Y", "%m/%d/%y", "%Y-%m-%d", "%Y/%m/%d"]
 
 
 def _find_column(fieldnames_lower: dict, aliases: list[str]) -> str | None:
+    """Return the original column name matching the first alias found, if any."""
     for alias in aliases:
         if alias in fieldnames_lower:
             return fieldnames_lower[alias]
@@ -22,6 +23,7 @@ def _find_column(fieldnames_lower: dict, aliases: list[str]) -> str | None:
 
 
 def _parse_money(raw: str) -> float:
+    """Parse a currency string like "$1,234.56" or "(12.00)" into a signed float."""
     s = raw.strip()
     negative = s.startswith("-") or bool(PAREN_NEG_RE.match(s))
     s = PAREN_NEG_RE.sub(r"\1", s)
@@ -33,6 +35,7 @@ def _parse_money(raw: str) -> float:
 
 
 def _parse_date(raw: str):
+    """Parse a date string in any of the supported formats into "YYYY-MM-DD", or None."""
     s = raw.strip()
     if not s:
         return None
@@ -47,6 +50,22 @@ def _parse_date(raw: str):
 
 
 def extract_statement_lines_csv(csv_bytes: bytes) -> list[dict]:
+    """Extract transaction lines from a bank/credit-card CSV export.
+
+    Detects description, date, and amount (or separate debit/credit) columns
+    by alias matching, then parses each row into a normalized line dict.
+
+    Args:
+        csv_bytes: Raw bytes of the uploaded CSV file.
+
+    Returns:
+        A list of dicts, one per detected transaction line, each with keys
+        like `desc`, `amount`, `date`, `direction`, and `category_guess`.
+
+    Raises:
+        ValueError: If the CSV can't be decoded, or if no recognizable
+            Date/Description/Amount columns are found.
+    """
     try:
         text = csv_bytes.decode("utf-8-sig")
         reader = csv.DictReader(io.StringIO(text))

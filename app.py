@@ -43,12 +43,20 @@ def month_end_date(dt):
 
 
 def get_db():
+    """Open a new SQLite connection to the app database with row_factory set to sqlite3.Row."""
     conn = sqlite3.connect(DB_PATH)
     conn.row_factory = sqlite3.Row
     return conn
 
 
 def init_db():
+    """Create tables if missing, seed default accounts, and run in-place schema migrations.
+
+    Runs once at import time: creates the `accounts`, `monthly_snapshots`, and
+    `import_snapshots` tables; seeds default accounts on first run; adds the
+    `account_type` column for DBs created before it existed; and rounds any
+    pre-existing balances to the nearest cent.
+    """
     conn = get_db()
     conn.execute(ACCOUNTS_SCHEMA_SQL)
     conn.execute(MONTHLY_SNAPSHOTS_BASE_SCHEMA_SQL)
@@ -77,6 +85,7 @@ def init_db():
 
 
 def get_active_accounts():
+    """Return active accounts as dicts, ordered by sort_order."""
     conn = get_db()
     rows = conn.execute(
         "SELECT key, label, color, account_type FROM accounts WHERE is_active=1 ORDER BY sort_order"
@@ -86,6 +95,7 @@ def get_active_accounts():
 
 
 def get_all_accounts():
+    """Return all accounts (active and inactive) as dicts, ordered by sort_order."""
     conn = get_db()
     rows = conn.execute(
         "SELECT key, label, color, is_active, account_type FROM accounts ORDER BY sort_order"
@@ -95,6 +105,14 @@ def get_all_accounts():
 
 
 def get_months_data(all_accts):
+    """Count how many recorded months have a non-zero balance for each account.
+
+    Args:
+        all_accts: List of account dicts (as returned by `get_all_accounts`).
+
+    Returns:
+        A dict mapping each account's key to its non-zero/non-null month count.
+    """
     conn = get_db()
     months_data = {}
     for acct in all_accts:
@@ -108,6 +126,7 @@ def get_months_data(all_accts):
 
 
 def all_snapshots():
+    """Return all monthly_snapshots rows as dicts, ordered by date."""
     conn = get_db()
     rows = conn.execute("SELECT * FROM monthly_snapshots ORDER BY date").fetchall()
     conn.close()
@@ -115,6 +134,7 @@ def all_snapshots():
 
 
 def latest_snapshot():
+    """Return the most recent monthly_snapshots row as a dict, or {} if none exist."""
     conn = get_db()
     row = conn.execute("SELECT * FROM monthly_snapshots ORDER BY date DESC LIMIT 1").fetchone()
     conn.close()
@@ -123,6 +143,7 @@ def latest_snapshot():
 
 @app.route("/")
 def index():
+    """Render the net-worth dashboard with the latest snapshot, charts, and breakdowns."""
     rows = all_snapshots()
     latest = rows[-1] if rows else {}
     prev = rows[-2] if len(rows) >= 2 else {}
@@ -178,6 +199,7 @@ def index():
 
 @app.route("/projected")
 def projected():
+    """Render the net-worth projection page, supplying historical chart data only."""
     rows = all_snapshots()
     dates = [r["date"][:7] for r in rows]
     net_worths = [r["net_worth"] for r in rows]
@@ -189,6 +211,20 @@ def projected():
 
 @app.route("/entry", methods=["GET", "POST"])
 def entry():
+    """Show the monthly balance-entry form (GET) or save a submitted month (POST).
+
+    On POST, validates the submitted month, evaluates each account field
+    (supporting simple "+"/"-" formulas), computes or reads net worth,
+    upserts the `monthly_snapshots` row, and applies any pending import
+    deletions before redirecting.
+
+    Returns:
+        On GET: the rendered entry form, prefilled for editing an existing
+            month or for the next unrecorded month.
+        On POST: a redirect to the entry form (if "apply" was clicked) or
+            to the dashboard, or the re-rendered form with an error if the
+            submitted date is invalid or out of range.
+    """
     active_accounts = get_active_accounts()
     active_assets = [a for a in active_accounts if a["account_type"] == "asset"]
     active_liabilities = [a for a in active_accounts if a["account_type"] == "liability"]
@@ -255,6 +291,7 @@ def entry():
             )
 
         def evaluate_formula(s):
+            """Sum a simple "+"/"-" chained-amount formula like "100+50-20", or return None."""
             s = s.strip().replace("$", "").replace(",", "").replace(" ", "")
             if not re.match(r"^[+\-]?\d+(\.\d+)?([+\-]\d+(\.\d+)?)*$", s):
                 return None
@@ -262,6 +299,7 @@ def entry():
             return sum(float(t) for t in tokens) if tokens else None
 
         def parse_field(name):
+            """Parse a submitted form field as a formula or plain currency amount, or return None."""
             val = form.get(name, "").strip()
             if not val:
                 return None
@@ -371,6 +409,15 @@ def entry():
 
 @app.route("/api/months/<month>", methods=["GET"])
 def get_month(month):
+    """Look up the monthly_snapshots row for one month.
+
+    Args:
+        month: Month string in "YYYY-MM" format, from the URL path.
+
+    Returns:
+        JSON with `exists: False` if the month is invalid or has no
+        snapshot, otherwise `exists: True` and the snapshot row as `data`.
+    """
     try:
         dt = datetime.strptime(month, "%Y-%m")
     except ValueError:
@@ -385,6 +432,15 @@ def get_month(month):
 
 @app.route("/api/months/<month>", methods=["DELETE"])
 def delete_month(month):
+    """Delete the monthly_snapshots row for one month.
+
+    Args:
+        month: Month string in "YYYY-MM" format, from the URL path.
+
+    Returns:
+        JSON `{"ok": True}` on success, or a 400 JSON error response if
+        `month` isn't a valid "YYYY-MM" string.
+    """
     try:
         dt = datetime.strptime(month, "%Y-%m")
     except ValueError:
@@ -399,6 +455,17 @@ def delete_month(month):
 
 @app.route("/api/statement-previews", methods=["POST"])
 def parse_statement():
+    """Preview-parse an uploaded bank/credit-card statement into transaction lines.
+
+    Never writes to the database — this endpoint is preview-only. CSVs are
+    parsed heuristically; PDFs try the LLM parser first (if configured) and
+    fall back to the regex heuristic parser on failure.
+
+    Returns:
+        JSON with a `lines` list of parsed transactions, an `error` message
+        if parsing failed or no file/transactions were found, and (for PDFs)
+        a `warning` if the LLM path failed and the heuristic fallback was used.
+    """
     f = request.files.get("statement")
     filename = (f.filename or "").lower() if f else ""
     if not f or not (filename.endswith(".pdf") or filename.endswith(".csv")):
@@ -443,6 +510,15 @@ def parse_statement():
 
 @app.route("/api/import-snapshots", methods=["POST"])
 def create_import_snapshot():
+    """Save a previewed statement import as a permanent import_snapshots row.
+
+    Does not itself update `monthly_snapshots` balances; balance changes
+    happen when the user re-saves the month via `entry()`.
+
+    Returns:
+        JSON `{"ok": True}` on success, or a 400 JSON error response if the
+        request body, month, or lines are invalid.
+    """
     data = request.get_json(silent=True)
     if not data:
         return jsonify({"ok": False, "error": "Invalid request"}), 400
@@ -465,6 +541,7 @@ def create_import_snapshot():
 
 @app.route("/api/import-snapshots")
 def api_import_snapshots():
+    """Return saved import snapshots for one month as JSON, newest first."""
     month = request.args.get("date", "").strip()
     try:
         dt = datetime.strptime(month, "%Y-%m")
@@ -486,6 +563,19 @@ def api_import_snapshots():
 
 @app.route("/api/import-snapshots/<int:snapshot_id>", methods=["DELETE"])
 def delete_import_snapshot(snapshot_id):
+    """Delete a saved import snapshot and reverse its effect on that month's balances.
+
+    Sums each affected account's imported transaction amounts and subtracts
+    that delta back out of the month's stored balances (and net worth),
+    rounding to 2 decimal places, before deleting the import_snapshots row.
+
+    Args:
+        snapshot_id: Primary key of the import_snapshots row to delete.
+
+    Returns:
+        JSON `{"ok": True, "updated_balances": {...}}` on success (with the
+        recalculated balances, if any), or a 404 JSON error if not found.
+    """
     updated_balances = {}
     with get_db() as conn:
         row = conn.execute("SELECT month_date, lines FROM import_snapshots WHERE id = ?", (snapshot_id,)).fetchone()
@@ -542,12 +632,24 @@ def delete_import_snapshot(snapshot_id):
 
 @app.route("/accounts")
 def accounts():
+    """Render the account management page, listing all accounts and their recorded months."""
     all_accts = get_all_accounts()
     months_data = get_months_data(all_accts)
     return render_template("accounts.html", accounts=all_accts, months_data=months_data, error=None)
 
 
 def generate_account_key(label, existing_keys):
+    """Derive a unique, SQL-safe column key from a display label.
+
+    Args:
+        label: The account's human-readable display name.
+        existing_keys: Set of account keys already in use.
+
+    Returns:
+        A lowercase key of letters/digits/underscores starting with a letter,
+        suffixed with a numeric counter (e.g. "checking_2") if needed to
+        avoid colliding with `existing_keys`.
+    """
     base = re.sub(r"\s+", "_", label.strip().lower())
     base = re.sub(r"[^a-z0-9_]", "", base)
     base = re.sub(r"^[^a-z]+", "", base)
@@ -563,9 +665,16 @@ def generate_account_key(label, existing_keys):
 
 @app.route("/accounts", methods=["POST"])
 def create_account():
+    """Create a new account: generate its key, add a monthly_snapshots column, and insert the row.
+
+    Returns:
+        A redirect to the accounts page on success, or the re-rendered
+        accounts page with an error if the display name is missing.
+    """
     label = request.form.get("label", "").strip()
 
     def render_error(msg):
+        """Re-render the accounts page with an error message."""
         accts = get_all_accounts()
         return render_template("accounts.html", accounts=accts, months_data=get_months_data(accts), error=msg)
 
@@ -603,6 +712,17 @@ def create_account():
 
 @app.route("/api/accounts/<key>", methods=["PATCH"])
 def update_account(key):
+    """Update an existing account's label, type, and/or active status.
+
+    Only the fields present in the request body are updated.
+
+    Args:
+        key: Account key from the URL path identifying the account to update.
+
+    Returns:
+        JSON `{"ok": True}` on success, or a 400 JSON error response if the
+        submitted label is empty or the account type is invalid.
+    """
     data = request.get_json(silent=True) or {}
     conn = get_db()
 
@@ -630,6 +750,15 @@ def update_account(key):
 
 @app.route("/api/accounts/<key>", methods=["DELETE"])
 def delete_account(key):
+    """Delete an account and drop its column from monthly_snapshots.
+
+    Args:
+        key: Account key from the URL path identifying the account to delete.
+
+    Returns:
+        JSON `{"ok": True}` on success, or a 400/404 JSON error response if
+        the key is invalid or the account doesn't exist.
+    """
     if not re.match(r"^[a-z][a-z0-9_]*$", key):
         return jsonify({"ok": False, "error": "Invalid key"}), 400
     conn = get_db()
@@ -648,6 +777,13 @@ def delete_account(key):
 
 @app.route("/transactions")
 def transactions():
+    """Render the transactions page, flattening all saved import snapshots into one list.
+
+    Returns:
+        The rendered transactions.html template with each transaction line
+        annotated with its month, source filename, and whether it was
+        skipped (unassigned to an account) during import.
+    """
     conn = get_db()
     rows = conn.execute("SELECT id, month_date, filename, lines FROM import_snapshots ORDER BY month_date").fetchall()
     conn.close()
@@ -684,6 +820,12 @@ def transactions():
 
 @app.route("/export")
 def export():
+    """Export all monthly_snapshots rows as a downloadable CSV file.
+
+    Returns:
+        A CSV file response with `Content-Disposition: attachment`, or an
+        empty CSV body if there are no snapshots.
+    """
     rows = all_snapshots()
     output = io.StringIO()
     if rows:
@@ -698,8 +840,12 @@ def export():
 
 
 def make_pre_import_backup():
-    """Copy the current DB file to data/backups/ before a restore. Returns the
-    backup Path, or None if there's no existing/non-empty file to protect."""
+    """Copy the current DB file to data/backups/ before a restore overwrites it.
+
+    Returns:
+        The backup file's Path, or None if there's no existing/non-empty
+        database file to protect.
+    """
     if not DB_PATH.exists() or DB_PATH.stat().st_size == 0:
         return None
     backup_dir = DB_PATH.parent / "backups"
@@ -712,6 +858,7 @@ def make_pre_import_backup():
 
 @app.route("/backups")
 def get_backup():
+    """Export the full database as a downloadable timestamped JSON backup file."""
     conn = get_db()
     payload = dump_database(conn)
     conn.close()
@@ -725,7 +872,20 @@ def get_backup():
 
 @app.route("/backups/restore", methods=["POST"])
 def restore_backup():
+    """Restore the database from an uploaded JSON backup file.
+
+    Validates the upload, backs up the current database first via
+    `make_pre_import_backup`, then replaces all data via `restore_database`,
+    rolling back on failure.
+
+    Returns:
+        The rendered accounts page with a success message on success, or
+        with an error message if the upload is missing/invalid/too large,
+        isn't valid JSON, fails validation, or the restore itself fails.
+    """
+
     def render_result(error=None, success=None):
+        """Re-render the accounts page with an error or success message."""
         accts = get_all_accounts()
         return render_template(
             "accounts.html", accounts=accts, months_data=get_months_data(accts), error=error, success=success

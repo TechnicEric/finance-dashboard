@@ -21,6 +21,7 @@ from pdf_parser import extract_statement_lines  # noqa: E402
 
 
 def main():
+    """Run the heuristic (and, if configured, LLM) parser against a PDF and print results."""
     if len(sys.argv) != 2:
         print("Usage: python scripts/smoke_test_import.py <path-to-statement.pdf>")
         sys.exit(1)
