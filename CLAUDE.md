@@ -16,7 +16,7 @@ pip install -r requirements.txt
 python app.py
 ```
 
-Dev server runs at `http://localhost:5001` (`app.py:775`).
+Dev server runs at `http://localhost:5001` (`app.py:1164`).
 
 Lint/format with Ruff (config in `pyproject.toml`): `ruff check .` (`--fix` to
 autofix) and `ruff format .`. Run `pre-commit install` once to have both run
@@ -41,15 +41,23 @@ route(s) directly.
 
 ## Data model quick reference
 
-Three tables, no foreign keys (related by `key`/`date` convention — see `db_backup.py`):
+Four tables, no foreign keys (related by `key`/`date` convention — see `db_backup.py`):
 
 - `accounts` — one row per account/category (`key, label, is_active, sort_order,
   color, account_type`).
+- `account_transactions` — the source of truth for every account balance. Each row is
+  a dated, typed entry (`type`: `delta` add/subtract, or `absolute` set-to; `source`:
+  `manual` or `import`) — never a directly-typed "resulting balance." See
+  `balances.py`.
 - `monthly_snapshots` — one row per month, plus **one dynamic column per account key**
-  (added/dropped via `ALTER TABLE`). This is a pivoted balance sheet, not a normal
-  fixed-schema table.
-- `import_snapshots` — one row per imported statement; transaction lines live as a JSON
-  blob in the `lines` column. There is no separate `transactions` table.
+  (added/dropped via `ALTER TABLE`). This is a pivoted balance sheet, but the per-account
+  columns are a **cache** derived from `account_transactions` by
+  `balances.recompute_account_balances`/`recompute_net_worth` — not a normal
+  fixed-schema table, and not something to write to directly outside `balances.py`.
+- `import_snapshots` — one row per imported statement; parsed lines (including
+  skipped/unassigned ones) live as a JSON blob in the `lines` column, kept as a
+  display/audit record. Saving an import also inserts one `account_transactions` row
+  per assigned line.
 
 Watch the naming: `monthly_snapshots` (net worth/balances) and `import_snapshots`
 (saved statement imports) are different things that both get called "snapshot" in
@@ -65,10 +73,15 @@ conversation and code.
   financial data and secrets. Don't remove those `.gitignore` entries or add code that
   writes real data outside `data/`.
 - Money values are rounded to 2 decimal places; preserve that when touching balance
-  math (see the delete-import balance-reversal logic in `app.py`).
-- Uploading a statement (`/parse-statement`) must remain preview-only — it should never
-  write to `monthly_snapshots` directly. Only `/save-import-snapshot` (or deleting an
-  import, which reverses it) should mutate balances.
+  math (see `balances.recompute_account_balances`, the only place `monthly_snapshots`
+  balance columns are written).
+- Account balances are never typed in directly — every dollar is a transaction (see
+  `account_transactions` above). Don't reintroduce a raw editable balance field; add a
+  transaction (manual or import-sourced) and let recompute derive the balance instead.
+- Uploading a statement (`POST /api/statement-previews`) must remain preview-only — it
+  should never write to the database. Only `POST /api/import-snapshots` (which inserts
+  transactions) or deleting/editing one (which removes/replaces them, then recomputes)
+  should mutate balances.
 
 ## Where to look for X
 
@@ -84,3 +97,7 @@ conversation and code.
   that template's inline `<script>`; the `/projected` route in `app.py` only supplies
   the historical `chart_data`.
 - Generate test/demo data → `scripts/generate_mock_data.py`
+- Change how account balances are derived/cached → `balances.py`
+  (`recompute_account_balances`/`recompute_net_worth`), not `app.py`
+- One-time conversion of a pre-transaction-model database →
+  `scripts/migrate_to_transactions.py`

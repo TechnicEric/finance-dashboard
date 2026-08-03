@@ -25,8 +25,13 @@ from dateutil.relativedelta import relativedelta  # type: ignore
 
 sys.path.insert(0, str(Path(__file__).parent.parent))
 
+from balances import recompute_account_balances  # noqa: E402
 from db_backup import (  # noqa: E402
+    ACCOUNT_TRANSACTIONS_SCHEMA_SQL,
+    ACCOUNTS_SCHEMA_SQL,
     EXTRA_COLORS,
+    IMPORT_SNAPSHOTS_SCHEMA_SQL,
+    MONTHLY_SNAPSHOTS_BASE_SCHEMA_SQL,
     SCHEMA_VERSION,
     SEED_COLORS,
     SEED_LABELS,
@@ -38,6 +43,22 @@ SEED_ASSET_KEYS = ["checking", "saving", "k401", "roth", "hsa"]
 EXTRA_ASSET_KEYS = ["property"]
 ASSET_KEYS = SEED_ASSET_KEYS + EXTRA_ASSET_KEYS
 LIABILITY_KEYS = ["credit_card", "mortgage", "student_loan"]
+# Income/expense/miscellaneous accounts don't carry forward month to month
+# (balances.recompute_account_balances resets them to 0 each month) - they
+# represent that single month's flow, not a running balance.
+FLOW_KEYS = [
+    "salary",
+    "mortgage_payment",
+    "student_loan_payment",
+    "groceries",
+    "food_and_drink",
+    "health",
+    "travel",
+    "shopping",
+    "entertainment",
+    "subscriptions",
+    "side_project",
+]
 CAREER_LABELS = ["Software Engineer @ Initech", "Senior Engineer @ Initech", "Staff Engineer @ Globex"]
 
 
@@ -553,8 +574,180 @@ def build_import_snapshots(rng, months, accounts, statement_months):
     return snapshots
 
 
+def build_account_transactions(snapshots, import_snapshots):
+    """Derive account_transactions rows that are consistent, by construction, with `snapshots`.
+
+    Asset/liability accounts get one "absolute" (set-balance) transaction per
+    month, equal to that month's snapshot value - mirroring how a diligent
+    user would read a statement balance each month (none of the generated
+    import lines are assigned to asset/liability accounts directly; see
+    `BANK_LINE_TEMPLATES`/`CREDIT_CARD_LINE_TEMPLATES`).
+
+    Income/expense/miscellaneous accounts don't carry forward month to month
+    (see `balances.recompute_account_balances`), so each month's
+    transactions must sum to that month's snapshot value on their own: any
+    amount already covered by a generated, assigned import line is kept as
+    an "import"-sourced transaction (linked back to its `import_snapshots`
+    entry by position index), and the remainder is filled in with one
+    manual "delta" transaction.
+
+    Args:
+        snapshots: The monthly_snapshots rows from `build_monthly_snapshots`.
+        import_snapshots: The import_snapshots rows from `build_import_snapshots`.
+
+    Returns:
+        A list of account_transactions row dicts, each with an
+        `import_snapshot_index` key (int or None), matching the shape
+        `db_backup.dump_database` produces.
+    """
+    now = datetime.now().isoformat()
+    imported_by_key_month = {}
+    for idx, imp in enumerate(import_snapshots):
+        for line in imp["lines"]:
+            key = line.get("account_key")
+            if not key or key == "__skip__":
+                continue
+            imported_by_key_month.setdefault((key, imp["month_date"]), []).append((idx, line))
+
+    transactions = []
+    for snap in snapshots:
+        month_date = snap["date"]
+
+        for key in ASSET_KEYS + LIABILITY_KEYS:
+            value = snap.get(key)
+            if value is None:
+                continue
+            transactions.append(
+                {
+                    "account_key": key,
+                    "month_date": month_date,
+                    "txn_date": month_date,
+                    "description": "Statement balance",
+                    "amount": value,
+                    "type": "absolute",
+                    "source": "manual",
+                    "import_snapshot_index": None,
+                    "created_at": now,
+                }
+            )
+
+        for key in FLOW_KEYS:
+            target = snap.get(key)
+            imported_lines = imported_by_key_month.get((key, month_date), [])
+            imported_total = 0.0
+            for idx, line in imported_lines:
+                transactions.append(
+                    {
+                        "account_key": key,
+                        "month_date": month_date,
+                        "txn_date": line.get("date") or month_date,
+                        "description": line.get("desc"),
+                        "amount": line["amount"],
+                        "type": "delta",
+                        "source": "import",
+                        "import_snapshot_index": idx,
+                        "created_at": now,
+                    }
+                )
+                imported_total += line["amount"]
+
+            if target is None:
+                continue
+            remainder = round(target - imported_total, 2)
+            if imported_lines and abs(remainder) < 0.01:
+                continue
+            transactions.append(
+                {
+                    "account_key": key,
+                    "month_date": month_date,
+                    "txn_date": month_date,
+                    "description": "Manual adjustment" if imported_lines else "Manual entry",
+                    "amount": remainder,
+                    "type": "delta",
+                    "source": "manual",
+                    "import_snapshot_index": None,
+                    "created_at": now,
+                }
+            )
+
+    return transactions
+
+
+def materialize_snapshots_via_recompute(accounts, target_snapshots, transactions):
+    """Run the real recompute engine over `transactions` and return the resulting monthly_snapshots rows.
+
+    `build_account_transactions` derives transactions from a rough target
+    balance per (account, month), but the *authoritative* balance for each
+    month is always whatever replaying its transactions produces
+    (asset/liability accounts carry forward month to month; income/expense/
+    miscellaneous accounts reset to 0 each month - see
+    `balances.recompute_account_balances`). Rather than re-deriving that
+    logic here (and risking it drifting out of sync), this loads the
+    transactions into a scratch in-memory database, runs the real recompute
+    engine over it, and reads the results back out - so the generated mock
+    data is provably consistent with the production system, not just
+    "probably right by construction."
+
+    Args:
+        accounts: Account dicts, as returned by `build_accounts`.
+        target_snapshots: The monthly_snapshots rows to seed dates/career_labels from.
+        transactions: The account_transactions rows to replay.
+
+    Returns:
+        A new list of monthly_snapshots row dicts with recomputed balances
+        and net_worth, one per `target_snapshots` row (oldest first).
+    """
+    conn = sqlite3.connect(":memory:")
+    conn.row_factory = sqlite3.Row
+    conn.execute(ACCOUNTS_SCHEMA_SQL)
+    conn.execute(MONTHLY_SNAPSHOTS_BASE_SCHEMA_SQL)
+    conn.execute(IMPORT_SNAPSHOTS_SCHEMA_SQL)
+    conn.execute(ACCOUNT_TRANSACTIONS_SCHEMA_SQL)
+
+    for acct in accounts:
+        conn.execute(
+            "INSERT INTO accounts (key, label, is_active, sort_order, color, account_type) VALUES (?, ?, ?, ?, ?, ?)",
+            (acct["key"], acct["label"], acct["is_active"], acct["sort_order"], acct["color"], acct["account_type"]),
+        )
+        conn.execute(f'ALTER TABLE monthly_snapshots ADD COLUMN "{acct["key"]}" REAL')
+
+    for snap in target_snapshots:
+        conn.execute(
+            "INSERT INTO monthly_snapshots (date, career_label) VALUES (?, ?)",
+            (snap["date"], snap.get("career_label")),
+        )
+
+    for txn in transactions:
+        conn.execute(
+            "INSERT INTO account_transactions "
+            "(account_key, month_date, txn_date, description, amount, type, source, import_snapshot_id, created_at) "
+            "VALUES (?, ?, ?, ?, ?, ?, ?, NULL, ?)",
+            (
+                txn["account_key"],
+                txn["month_date"],
+                txn["txn_date"],
+                txn["description"],
+                txn["amount"],
+                txn["type"],
+                txn["source"],
+                txn["created_at"],
+            ),
+        )
+    conn.commit()
+
+    for acct in accounts:
+        recompute_account_balances(conn, acct["key"])
+    conn.commit()
+
+    result = [dict(row) for row in conn.execute("SELECT * FROM monthly_snapshots ORDER BY date").fetchall()]
+    conn.close()
+    for row in result:
+        row.pop("id", None)
+    return result
+
+
 def generate(months, seed, statement_months=18):
-    """Generate a full mock backup envelope (accounts, snapshots, and imports).
+    """Generate a full mock backup envelope (accounts, snapshots, imports, and transactions).
 
     Args:
         months: Number of months of net-worth history to generate.
@@ -570,12 +763,18 @@ def generate(months, seed, statement_months=18):
     """
     rng = random.Random(seed)
     accounts = build_accounts()
+    target_snapshots = build_monthly_snapshots(rng, months)
+    imports = build_import_snapshots(rng, months, accounts, statement_months)
+    transactions = build_account_transactions(target_snapshots, imports)
+    snapshots = materialize_snapshots_via_recompute(accounts, target_snapshots, transactions)
+
     payload = {
         "schema_version": SCHEMA_VERSION,
         "exported_at": datetime.now().isoformat(),
         "accounts": accounts,
-        "monthly_snapshots": build_monthly_snapshots(rng, months),
-        "import_snapshots": build_import_snapshots(rng, months, accounts, statement_months),
+        "monthly_snapshots": snapshots,
+        "import_snapshots": imports,
+        "account_transactions": transactions,
     }
     err = validate_payload(payload)
     if err:

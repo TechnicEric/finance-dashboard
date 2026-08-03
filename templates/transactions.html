@@ -99,6 +99,10 @@ function truncateLabel(s, n) {
 
 function sourceBadge(source) {
   if (!source) return '';
+  if (source === 'manual') {
+    return `<span style="margin-left:8px;padding:1px 6px;border-radius:999px;font-size:0.65rem;font-weight:700;` +
+      `background:rgba(34,197,94,0.15);color:#22c55e">Manual</span>`;
+  }
   const isLlm = source === 'llm';
   const label = isLlm ? 'AI' : (source === 'csv' ? 'CSV' : 'auto');
   return `<span style="margin-left:8px;padding:1px 6px;border-radius:999px;font-size:0.65rem;font-weight:700;` +

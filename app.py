@@ -13,8 +13,12 @@ from dateutil.relativedelta import relativedelta  # type: ignore
 from dotenv import load_dotenv
 from flask import Flask, Response, jsonify, redirect, render_template, request, url_for
 
+from balances import parse_amount, recompute_account_balances, recompute_net_worth
 from csv_parser import extract_statement_lines_csv
 from db_backup import (
+    ACCOUNT_TRANSACTIONS_IMPORT_INDEX_SQL,
+    ACCOUNT_TRANSACTIONS_INDEX_SQL,
+    ACCOUNT_TRANSACTIONS_SCHEMA_SQL,
     ACCOUNT_TYPES,
     ACCOUNTS_SCHEMA_SQL,
     EXTRA_COLORS as _EXTRA_COLORS,
@@ -23,6 +27,7 @@ from db_backup import (
     SEED_ACCOUNTS as _SEED_ACCOUNTS,
     SEED_COLORS as _SEED_COLORS,
     SEED_LABELS as _SEED_LABELS,
+    TRANSACTION_TYPES,
     dump_database,
     restore_database,
     validate_payload,
@@ -52,10 +57,13 @@ def get_db():
 def init_db():
     """Create tables if missing, seed default accounts, and run in-place schema migrations.
 
-    Runs once at import time: creates the `accounts`, `monthly_snapshots`, and
-    `import_snapshots` tables; seeds default accounts on first run; adds the
-    `account_type` column for DBs created before it existed; and rounds any
-    pre-existing balances to the nearest cent.
+    Runs once at import time: creates the `accounts`, `monthly_snapshots`,
+    `import_snapshots`, and `account_transactions` tables; seeds default
+    accounts on first run; adds the `account_type` column for DBs created
+    before it existed; and rounds any pre-existing balances to the nearest
+    cent. Does not migrate pre-existing raw balances into
+    `account_transactions` - run `scripts/migrate_to_transactions.py` once
+    for that.
     """
     conn = get_db()
     conn.execute(ACCOUNTS_SCHEMA_SQL)
@@ -74,6 +82,9 @@ def init_db():
         conn.execute("ALTER TABLE accounts ADD COLUMN account_type TEXT NOT NULL DEFAULT 'asset'")
         conn.commit()
     conn.execute(IMPORT_SNAPSHOTS_SCHEMA_SQL)
+    conn.execute(ACCOUNT_TRANSACTIONS_SCHEMA_SQL)
+    conn.execute(ACCOUNT_TRANSACTIONS_INDEX_SQL)
+    conn.execute(ACCOUNT_TRANSACTIONS_IMPORT_INDEX_SQL)
     conn.commit()
 
     # Round any pre-existing balances to the nearest cent (fixes float drift from formula entry/imports)
@@ -211,12 +222,13 @@ def projected():
 
 @app.route("/entry", methods=["GET", "POST"])
 def entry():
-    """Show the monthly balance-entry form (GET) or save a submitted month (POST).
+    """Show the monthly balance-entry form (GET) or upsert a month's date/label (POST).
 
-    On POST, validates the submitted month, evaluates each account field
-    (supporting simple "+"/"-" formulas), computes or reads net worth,
-    upserts the `monthly_snapshots` row, and applies any pending import
-    deletions before redirecting.
+    Account balances are no longer submitted through this form - they're
+    derived from `account_transactions` (added via the transaction routes
+    and the statement-import flow) and cached into `monthly_snapshots` by
+    `balances.recompute_account_balances`. POST here only validates the
+    submitted month and upserts its `date`/`career_label`.
 
     Returns:
         On GET: the rendered entry form, prefilled for editing an existing
@@ -290,76 +302,14 @@ def entry():
                 existing_months=existing_months,
             )
 
-        def evaluate_formula(s):
-            """Sum a simple "+"/"-" chained-amount formula like "100+50-20", or return None."""
-            s = s.strip().replace("$", "").replace(",", "").replace(" ", "")
-            if not re.match(r"^[+\-]?\d+(\.\d+)?([+\-]\d+(\.\d+)?)*$", s):
-                return None
-            tokens = re.findall(r"[+\-]?\d+(?:\.\d+)?", s)
-            return sum(float(t) for t in tokens) if tokens else None
-
-        def parse_field(name):
-            """Parse a submitted form field as a formula or plain currency amount, or return None."""
-            val = form.get(name, "").strip()
-            if not val:
-                return None
-            result = evaluate_formula(val)
-            if result is not None:
-                return result
-            val = val.replace("$", "").replace(",", "")
-            return float(val) if val else None
+        career_label = re.sub(r"[\x00-\x1f\x7f]", "", form.get("career_label", "").strip())[:200] or None
 
         conn = get_db()
-
-        # Read existing record to preserve inactive account data
-        existing = conn.execute("SELECT * FROM monthly_snapshots WHERE date = ?", (date_str,)).fetchone()
-        existing_data = dict(existing) if existing else {}
-
-        all_accts = get_all_accounts()
-        active_keys = {a["key"] for a in active_accounts}
-
-        data = {
-            "date": date_str,
-            "career_label": re.sub(r"[\x00-\x1f\x7f]", "", form.get("career_label", "").strip())[:200] or None,
-        }
-
-        for acct in all_accts:
-            key = acct["key"]
-            if key in active_keys:
-                val = parse_field(key)
-                data[key] = round(max(0, val), 2) if val is not None else None
-            else:
-                data[key] = existing_data.get(key)
-
-        net_worth_raw = parse_field("net_worth")
-        if net_worth_raw:
-            data["net_worth"] = round(net_worth_raw, 2)
+        existing = conn.execute("SELECT id FROM monthly_snapshots WHERE date = ?", (date_str,)).fetchone()
+        if existing:
+            conn.execute("UPDATE monthly_snapshots SET career_label = ? WHERE date = ?", (career_label, date_str))
         else:
-            asset_total = sum(v for a in all_accts if a["account_type"] == "asset" for v in [data.get(a["key"])] if v)
-            liab_total = sum(
-                v for a in all_accts if a["account_type"] == "liability" for v in [data.get(a["key"])] if v
-            )
-            net = asset_total - liab_total
-            data["net_worth"] = round(net, 2) if (asset_total or liab_total) else None
-
-        cols = list(data.keys())
-        placeholders = ["?" for _ in cols]
-        conn.execute(
-            f"INSERT OR REPLACE INTO monthly_snapshots ({','.join(cols)}) VALUES ({','.join(placeholders)})",
-            list(data.values()),
-        )
-
-        try:
-            pending_deleted_ids = [int(i) for i in json.loads(form.get("pending_deleted_snapshot_ids", "[]"))]
-        except (json.JSONDecodeError, TypeError, ValueError):
-            pending_deleted_ids = []
-        if pending_deleted_ids:
-            placeholders_del = ",".join("?" for _ in pending_deleted_ids)
-            conn.execute(
-                f"DELETE FROM import_snapshots WHERE month_date = ? AND id IN ({placeholders_del})",
-                [date_str] + pending_deleted_ids,
-            )
-
+            conn.execute("INSERT INTO monthly_snapshots (date, career_label) VALUES (?, ?)", (date_str, career_label))
         conn.commit()
         conn.close()
         if form.get("action") == "apply":
@@ -432,7 +382,11 @@ def get_month(month):
 
 @app.route("/api/months/<month>", methods=["DELETE"])
 def delete_month(month):
-    """Delete the monthly_snapshots row for one month.
+    """Delete one month's snapshot, transactions, and imports, then cascade-recompute.
+
+    The next chronological month's cached balances (if any) assumed this
+    month as their starting point, so every account is recomputed forward
+    from there after the deletion.
 
     Args:
         month: Month string in "YYYY-MM" format, from the URL path.
@@ -447,10 +401,223 @@ def delete_month(month):
         return jsonify({"ok": False, "error": "Invalid month"}), 400
     date_str = month_end_date(dt)
     conn = get_db()
+    next_row = conn.execute(
+        "SELECT date FROM monthly_snapshots WHERE date > ? ORDER BY date LIMIT 1", (date_str,)
+    ).fetchone()
+    next_date = next_row[0] if next_row else None
+
+    conn.execute("DELETE FROM account_transactions WHERE month_date = ?", (date_str,))
+    conn.execute("DELETE FROM import_snapshots WHERE month_date = ?", (date_str,))
     conn.execute("DELETE FROM monthly_snapshots WHERE date = ?", (date_str,))
+
+    if next_date is not None:
+        for acct in get_all_accounts():
+            recompute_account_balances(conn, acct["key"], next_date)
+
     conn.commit()
     conn.close()
     return jsonify({"ok": True})
+
+
+_IMPORT_SOURCED_ERROR = (
+    "Import-sourced transactions can only be changed by editing the import in the Imported Statements panel."
+)
+
+
+@app.route("/api/months/<month>/transactions", methods=["GET"])
+def get_month_transactions(month):
+    """Return every account_transactions row for one month.
+
+    Used by entry.html to render each account's transaction list.
+
+    Args:
+        month: Month string in "YYYY-MM" format, from the URL path.
+
+    Returns:
+        JSON list of transaction rows, or an empty list if `month` is
+        invalid.
+    """
+    try:
+        dt = datetime.strptime(month, "%Y-%m")
+    except ValueError:
+        return jsonify([])
+    date_str = month_end_date(dt)
+    with get_db() as conn:
+        rows = conn.execute(
+            "SELECT id, account_key, txn_date, description, amount, type, source, import_snapshot_id "
+            "FROM account_transactions WHERE month_date = ? ORDER BY account_key, txn_date, id",
+            (date_str,),
+        ).fetchall()
+    return jsonify([dict(r) for r in rows])
+
+
+@app.route("/api/months/<month>/transactions", methods=["POST"])
+def create_month_transaction(month):
+    """Add one manual transaction for an account in the given month.
+
+    Auto-creates the month's monthly_snapshots row if it doesn't exist yet,
+    then recomputes the account's cached balances forward from this month.
+
+    Args:
+        month: Month string in "YYYY-MM" format, from the URL path.
+
+    Returns:
+        JSON `{"ok": True, "transaction": {...}, "updated_balance": ...,
+        "net_worth": ...}` on success, or a 400 JSON error response.
+    """
+    try:
+        dt = datetime.strptime(month, "%Y-%m")
+    except ValueError:
+        return jsonify({"ok": False, "error": "Invalid month"}), 400
+    date_str = month_end_date(dt)
+
+    data = request.get_json(silent=True)
+    if not data:
+        return jsonify({"ok": False, "error": "Invalid request"}), 400
+
+    account_key = str(data.get("account_key", "")).strip()
+    accts_by_key = {a["key"]: a for a in get_all_accounts()}
+    if account_key not in accts_by_key:
+        return jsonify({"ok": False, "error": "Unknown account"}), 400
+
+    txn_type = data.get("type", "delta")
+    if txn_type not in TRANSACTION_TYPES:
+        return jsonify({"ok": False, "error": "Invalid type"}), 400
+
+    amount = parse_amount(str(data.get("amount", "")))
+    if amount is None:
+        return jsonify({"ok": False, "error": "Invalid amount"}), 400
+
+    txn_date = str(data.get("txn_date", "")).strip() or date_str
+    description = str(data.get("description") or "").strip()[:255] or None
+    amount = round(amount, 2)
+
+    conn = get_db()
+    if not conn.execute("SELECT id FROM monthly_snapshots WHERE date = ?", (date_str,)).fetchone():
+        conn.execute("INSERT INTO monthly_snapshots (date) VALUES (?)", (date_str,))
+
+    cur = conn.execute(
+        "INSERT INTO account_transactions "
+        "(account_key, month_date, txn_date, description, amount, type, source, import_snapshot_id, created_at) "
+        "VALUES (?, ?, ?, ?, ?, ?, 'manual', NULL, ?)",
+        (account_key, date_str, txn_date, description, amount, txn_type, datetime.now().isoformat()),
+    )
+    new_id = cur.lastrowid
+
+    recompute_account_balances(conn, account_key, date_str)
+    conn.commit()
+
+    snap = conn.execute("SELECT * FROM monthly_snapshots WHERE date = ?", (date_str,)).fetchone()
+    updated_balance = snap[account_key] if snap else None
+    net_worth = snap["net_worth"] if snap else None
+    conn.close()
+
+    return jsonify(
+        {
+            "ok": True,
+            "transaction": {
+                "id": new_id,
+                "account_key": account_key,
+                "txn_date": txn_date,
+                "description": description,
+                "amount": amount,
+                "type": txn_type,
+                "source": "manual",
+                "import_snapshot_id": None,
+            },
+            "updated_balance": updated_balance,
+            "net_worth": net_worth,
+        }
+    )
+
+
+@app.route("/api/transactions/<int:txn_id>", methods=["PATCH"])
+def update_transaction(txn_id):
+    """Edit a manual transaction's date/description/amount/type.
+
+    Import-sourced transactions are rejected - they're only editable via the
+    Imported Statements panel's Edit flow, which keeps import_snapshots.lines
+    and account_transactions from being mutated by two independent paths.
+
+    Args:
+        txn_id: Primary key of the account_transactions row to edit.
+
+    Returns:
+        JSON `{"ok": True, "updated_balance": ..., "net_worth": ...}` on
+        success, or a 400/404 JSON error response.
+    """
+    conn = get_db()
+    row = conn.execute("SELECT * FROM account_transactions WHERE id = ?", (txn_id,)).fetchone()
+    if row is None:
+        conn.close()
+        return jsonify({"ok": False, "error": "Not found"}), 404
+    if row["source"] != "manual":
+        conn.close()
+        return jsonify({"ok": False, "error": _IMPORT_SOURCED_ERROR}), 400
+
+    data = request.get_json(silent=True)
+    if not data:
+        conn.close()
+        return jsonify({"ok": False, "error": "Invalid request"}), 400
+
+    txn_type = data.get("type", row["type"])
+    if txn_type not in TRANSACTION_TYPES:
+        conn.close()
+        return jsonify({"ok": False, "error": "Invalid type"}), 400
+
+    amount = parse_amount(str(data.get("amount", row["amount"])))
+    if amount is None:
+        conn.close()
+        return jsonify({"ok": False, "error": "Invalid amount"}), 400
+
+    txn_date = str(data.get("txn_date", "")).strip() or row["txn_date"]
+    description = str(data.get("description", row["description"] or "") or "").strip()[:255] or None
+
+    conn.execute(
+        "UPDATE account_transactions SET txn_date = ?, description = ?, amount = ?, type = ? WHERE id = ?",
+        (txn_date, description, round(amount, 2), txn_type, txn_id),
+    )
+    recompute_account_balances(conn, row["account_key"], row["month_date"])
+    conn.commit()
+
+    snap = conn.execute("SELECT * FROM monthly_snapshots WHERE date = ?", (row["month_date"],)).fetchone()
+    updated_balance = snap[row["account_key"]] if snap else None
+    net_worth = snap["net_worth"] if snap else None
+    conn.close()
+    return jsonify({"ok": True, "updated_balance": updated_balance, "net_worth": net_worth})
+
+
+@app.route("/api/transactions/<int:txn_id>", methods=["DELETE"])
+def delete_transaction(txn_id):
+    """Delete a manual transaction and recompute its account's balances forward.
+
+    Import-sourced transactions are rejected - see `update_transaction`.
+
+    Args:
+        txn_id: Primary key of the account_transactions row to delete.
+
+    Returns:
+        JSON `{"ok": True, "updated_balance": ..., "net_worth": ...}` on
+        success, or a 400/404 JSON error response.
+    """
+    conn = get_db()
+    row = conn.execute("SELECT * FROM account_transactions WHERE id = ?", (txn_id,)).fetchone()
+    if row is None:
+        conn.close()
+        return jsonify({"ok": False, "error": "Not found"}), 404
+    if row["source"] != "manual":
+        conn.close()
+        return jsonify({"ok": False, "error": _IMPORT_SOURCED_ERROR}), 400
+
+    conn.execute("DELETE FROM account_transactions WHERE id = ?", (txn_id,))
+    recompute_account_balances(conn, row["account_key"], row["month_date"])
+    conn.commit()
+
+    snap = conn.execute("SELECT * FROM monthly_snapshots WHERE date = ?", (row["month_date"],)).fetchone()
+    updated_balance = snap[row["account_key"]] if snap else None
+    net_worth = snap["net_worth"] if snap else None
+    conn.close()
+    return jsonify({"ok": True, "updated_balance": updated_balance, "net_worth": net_worth})
 
 
 @app.route("/api/statement-previews", methods=["POST"])
@@ -512,12 +679,15 @@ def parse_statement():
 def create_import_snapshot():
     """Save a previewed statement import as a permanent import_snapshots row.
 
-    Does not itself update `monthly_snapshots` balances; balance changes
-    happen when the user re-saves the month via `entry()`.
+    Also inserts one `account_transactions` row (type='delta',
+    source='import') per assigned (non-"__skip__") line, auto-creating the
+    month's monthly_snapshots row if needed, then recomputes every affected
+    account's cached balances forward from this month.
 
     Returns:
-        JSON `{"ok": True}` on success, or a 400 JSON error response if the
-        request body, month, or lines are invalid.
+        JSON `{"ok": True, "updated_balances": {...}, "net_worth": ...}` on
+        success, or a 400 JSON error response if the request body, month, or
+        lines are invalid.
     """
     data = request.get_json(silent=True)
     if not data:
@@ -531,17 +701,57 @@ def create_import_snapshot():
     if not isinstance(lines, list):
         return jsonify({"ok": False, "error": "Invalid lines"}), 400
     filename = str(data.get("filename", "") or "")[:255]
-    with get_db() as conn:
+    date_str = month_end_date(dt)
+
+    conn = get_db()
+    cur = conn.execute(
+        "INSERT INTO import_snapshots (month_date, imported_at, filename, lines) VALUES (?, ?, ?, ?)",
+        (date_str, datetime.now().isoformat(), filename, json.dumps(lines)),
+    )
+    import_id = cur.lastrowid
+
+    if not conn.execute("SELECT id FROM monthly_snapshots WHERE date = ?", (date_str,)).fetchone():
+        conn.execute("INSERT INTO monthly_snapshots (date) VALUES (?)", (date_str,))
+
+    valid_keys = {a["key"] for a in get_all_accounts()}
+    affected_keys = set()
+    now = datetime.now().isoformat()
+    for line in lines:
+        if not isinstance(line, dict):
+            continue
+        key = line.get("account_key")
+        amount = line.get("amount")
+        if not key or key == "__skip__" or key not in valid_keys or amount is None:
+            continue
         conn.execute(
-            "INSERT INTO import_snapshots (month_date, imported_at, filename, lines) VALUES (?, ?, ?, ?)",
-            (month_end_date(dt), datetime.now().isoformat(), filename, json.dumps(lines)),
+            "INSERT INTO account_transactions "
+            "(account_key, month_date, txn_date, description, amount, type, source, import_snapshot_id, created_at) "
+            "VALUES (?, ?, ?, ?, ?, 'delta', 'import', ?, ?)",
+            (key, date_str, line.get("date") or date_str, line.get("desc"), amount, import_id, now),
         )
-    return jsonify({"ok": True})
+        affected_keys.add(key)
+
+    for key in affected_keys:
+        recompute_account_balances(conn, key, date_str)
+    conn.commit()
+
+    snap = conn.execute("SELECT * FROM monthly_snapshots WHERE date = ?", (date_str,)).fetchone()
+    updated_balances = {key: snap[key] for key in affected_keys} if snap else {}
+    net_worth = snap["net_worth"] if snap else None
+    conn.close()
+    return jsonify({"ok": True, "updated_balances": updated_balances, "net_worth": net_worth})
 
 
 @app.route("/api/import-snapshots")
 def api_import_snapshots():
-    """Return saved import snapshots for one month as JSON, newest first."""
+    """Return saved import snapshots for one month as JSON, newest first.
+
+    Each snapshot is annotated with `linked`: whether it has any matching
+    `account_transactions` rows. Imports saved before the transaction-ledger
+    migration have none (their dollars are already folded into that month's
+    single migrated balance) - the client uses this to disable Edit for
+    those, since Edit re-inserts transactions and would double-count them.
+    """
     month = request.args.get("date", "").strip()
     try:
         dt = datetime.strptime(month, "%Y-%m")
@@ -553,81 +763,66 @@ def api_import_snapshots():
             "SELECT id, imported_at, filename, lines FROM import_snapshots WHERE month_date = ? ORDER BY imported_at DESC",
             (date_str,),
         ).fetchall()
-    return jsonify(
-        [
-            {"id": r["id"], "imported_at": r["imported_at"], "filename": r["filename"], "lines": json.loads(r["lines"])}
-            for r in rows
-        ]
-    )
+        result = []
+        for r in rows:
+            linked = conn.execute(
+                "SELECT 1 FROM account_transactions WHERE import_snapshot_id = ? LIMIT 1", (r["id"],)
+            ).fetchone()
+            result.append(
+                {
+                    "id": r["id"],
+                    "imported_at": r["imported_at"],
+                    "filename": r["filename"],
+                    "lines": json.loads(r["lines"]),
+                    "linked": linked is not None,
+                }
+            )
+    return jsonify(result)
 
 
 @app.route("/api/import-snapshots/<int:snapshot_id>", methods=["DELETE"])
 def delete_import_snapshot(snapshot_id):
-    """Delete a saved import snapshot and reverse its effect on that month's balances.
+    """Delete a saved import snapshot and its linked account_transactions.
 
-    Sums each affected account's imported transaction amounts and subtracts
-    that delta back out of the month's stored balances (and net worth),
-    rounding to 2 decimal places, before deleting the import_snapshots row.
+    Deletes only the transaction rows this import actually created (found
+    via `import_snapshot_id`), then fully recomputes each affected account's
+    cached balances - never a delta subtracted against a possibly-stale
+    stored value. Imports that predate the transaction-ledger migration have
+    no linked transactions, so deleting one is correctly balance-neutral.
 
     Args:
         snapshot_id: Primary key of the import_snapshots row to delete.
 
     Returns:
-        JSON `{"ok": True, "updated_balances": {...}}` on success (with the
-        recalculated balances, if any), or a 404 JSON error if not found.
+        JSON `{"ok": True, "updated_balances": {...}, "net_worth": ...}` on
+        success, or a 404 JSON error if not found.
     """
-    updated_balances = {}
-    with get_db() as conn:
-        row = conn.execute("SELECT month_date, lines FROM import_snapshots WHERE id = ?", (snapshot_id,)).fetchone()
-        if row is None:
-            return jsonify({"ok": False, "error": "Not found"}), 404
+    conn = get_db()
+    row = conn.execute("SELECT month_date FROM import_snapshots WHERE id = ?", (snapshot_id,)).fetchone()
+    if row is None:
+        conn.close()
+        return jsonify({"ok": False, "error": "Not found"}), 404
+    month_date = row["month_date"]
 
-        try:
-            lines = json.loads(row["lines"])
-        except (json.JSONDecodeError, TypeError):
-            lines = []
+    affected_keys = [
+        r["account_key"]
+        for r in conn.execute(
+            "SELECT DISTINCT account_key FROM account_transactions WHERE import_snapshot_id = ?", (snapshot_id,)
+        ).fetchall()
+    ]
 
-        deltas = {}
-        for line in lines:
-            if not isinstance(line, dict):
-                continue
-            key = line.get("account_key")
-            if not key or key == "__skip__":
-                continue
-            deltas[key] = deltas.get(key, 0) + (line.get("amount") or 0)
+    conn.execute("DELETE FROM account_transactions WHERE import_snapshot_id = ?", (snapshot_id,))
+    conn.execute("DELETE FROM import_snapshots WHERE id = ?", (snapshot_id,))
 
-        if deltas:
-            snap_row = conn.execute("SELECT * FROM monthly_snapshots WHERE date = ?", (row["month_date"],)).fetchone()
-            if snap_row is not None:
-                snap_data = dict(snap_row)
-                accts_by_key = {a["key"]: a for a in get_all_accounts()}
-                net_worth_delta = 0.0
+    for key in affected_keys:
+        recompute_account_balances(conn, key, month_date)
+    conn.commit()
 
-                for key, amount in deltas.items():
-                    acct = accts_by_key.get(key)
-                    if acct is None or key not in snap_data:
-                        continue
-                    current = snap_data.get(key) or 0
-                    updated_balances[key] = round(max(0, current - amount), 2)
-                    if acct["account_type"] == "asset":
-                        net_worth_delta -= amount
-                    elif acct["account_type"] == "liability":
-                        net_worth_delta += amount
-
-                if updated_balances:
-                    set_clauses = [f'"{k}" = ?' for k in updated_balances]
-                    values = list(updated_balances.values())
-                    if snap_data.get("net_worth") is not None and net_worth_delta:
-                        set_clauses.append("net_worth = ?")
-                        values.append(round(snap_data["net_worth"] + net_worth_delta, 2))
-                    values.append(row["month_date"])
-                    conn.execute(
-                        f"UPDATE monthly_snapshots SET {', '.join(set_clauses)} WHERE date = ?",
-                        values,
-                    )
-
-        conn.execute("DELETE FROM import_snapshots WHERE id = ?", (snapshot_id,))
-    return jsonify({"ok": True, "updated_balances": updated_balances})
+    snap = conn.execute("SELECT * FROM monthly_snapshots WHERE date = ?", (month_date,)).fetchone()
+    updated_balances = {key: snap[key] for key in affected_keys} if snap else {}
+    net_worth = snap["net_worth"] if snap else None
+    conn.close()
+    return jsonify({"ok": True, "updated_balances": updated_balances, "net_worth": net_worth})
 
 
 @app.route("/accounts")
@@ -738,7 +933,10 @@ def update_account(key):
         if account_type not in ACCOUNT_TYPES:
             conn.close()
             return jsonify({"ok": False, "error": "Invalid account type."}), 400
+        prior = conn.execute("SELECT account_type FROM accounts WHERE key = ?", (key,)).fetchone()
         conn.execute("UPDATE accounts SET account_type = ? WHERE key = ?", (account_type, key))
+        if prior and prior["account_type"] != account_type:
+            recompute_net_worth(conn, dates=None)
 
     if "is_active" in data:
         conn.execute("UPDATE accounts SET is_active = ? WHERE key = ?", (1 if data.get("is_active") else 0, key))
@@ -750,7 +948,7 @@ def update_account(key):
 
 @app.route("/api/accounts/<key>", methods=["DELETE"])
 def delete_account(key):
-    """Delete an account and drop its column from monthly_snapshots.
+    """Delete an account, its transactions, and drop its column from monthly_snapshots.
 
     Args:
         key: Account key from the URL path identifying the account to delete.
@@ -767,9 +965,11 @@ def delete_account(key):
         conn.close()
         return jsonify({"ok": False, "error": "Not found"}), 404
     conn.execute("DELETE FROM accounts WHERE key = ?", (key,))
+    conn.execute("DELETE FROM account_transactions WHERE account_key = ?", (key,))
     existing_cols = [c[1] for c in conn.execute("PRAGMA table_info(monthly_snapshots)").fetchall()]
     if key in existing_cols:
         conn.execute(f'ALTER TABLE monthly_snapshots DROP COLUMN "{key}"')
+    recompute_net_worth(conn, dates=None)
     conn.commit()
     conn.close()
     return jsonify({"ok": True})
@@ -777,7 +977,7 @@ def delete_account(key):
 
 @app.route("/transactions")
 def transactions():
-    """Render the transactions page, flattening all saved import snapshots into one list.
+    """Render the transactions page: saved import lines plus manual transactions.
 
     Returns:
         The rendered transactions.html template with each transaction line
@@ -786,7 +986,13 @@ def transactions():
     """
     conn = get_db()
     rows = conn.execute("SELECT id, month_date, filename, lines FROM import_snapshots ORDER BY month_date").fetchall()
+    manual_rows = conn.execute(
+        "SELECT id, account_key, month_date, txn_date, description, amount, type "
+        "FROM account_transactions WHERE source = 'manual' ORDER BY txn_date"
+    ).fetchall()
     conn.close()
+
+    accts_by_key = {a["key"]: a for a in get_all_accounts()}
 
     txns = []
     for snap in rows:
@@ -814,6 +1020,25 @@ def transactions():
                     "skipped": not account_key or account_key == "__skip__",
                 }
             )
+
+    for r in manual_rows:
+        acct = accts_by_key.get(r["account_key"])
+        txns.append(
+            {
+                "id": f"manual-{r['id']}",
+                "month": r["month_date"][:7],
+                "date": r["txn_date"],
+                "desc": r["description"] or ("Balance set" if r["type"] == "absolute" else "Manual entry"),
+                "amount": r["amount"],
+                "direction": None,
+                "account_key": r["account_key"],
+                "account_label": acct["label"] if acct else r["account_key"],
+                "category_guess": None,
+                "source": "manual",
+                "filename": None,
+                "skipped": False,
+            }
+        )
 
     return render_template("transactions.html", transactions=txns, all_accounts=get_all_accounts())
 

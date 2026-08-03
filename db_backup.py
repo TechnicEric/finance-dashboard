@@ -10,10 +10,12 @@ import json
 import re
 from datetime import datetime
 
-SCHEMA_VERSION = 1
+SCHEMA_VERSION = 2
 
 KEY_RE = re.compile(r"^[a-z][a-z0-9_]*$")
 ACCOUNT_TYPES = {"asset", "liability", "income", "expense", "miscellaneous"}
+TRANSACTION_TYPES = {"delta", "absolute"}
+TRANSACTION_SOURCES = {"manual", "import"}
 
 ACCOUNTS_SCHEMA_SQL = """
     CREATE TABLE IF NOT EXISTS accounts (
@@ -46,6 +48,35 @@ IMPORT_SNAPSHOTS_SCHEMA_SQL = """
     )
 """
 
+# account_transactions is the source of truth for account balances: each row
+# is either a `delta` (add/subtract a change) or `absolute` (set the balance
+# to this value) entry, dated and attributed to a `source` (`manual` or
+# `import`). monthly_snapshots' per-account columns are a derived cache of
+# replaying these rows, written only by balances.recompute_account_balances -
+# never directly. Related to accounts/monthly_snapshots/import_snapshots by
+# convention (account_key/month_date/import_snapshot_id), no FK constraints,
+# consistent with the rest of this schema.
+ACCOUNT_TRANSACTIONS_SCHEMA_SQL = """
+    CREATE TABLE IF NOT EXISTS account_transactions (
+        id INTEGER PRIMARY KEY AUTOINCREMENT,
+        account_key TEXT NOT NULL,
+        month_date TEXT NOT NULL,
+        txn_date TEXT NOT NULL,
+        description TEXT,
+        amount REAL NOT NULL,
+        type TEXT NOT NULL DEFAULT 'delta',
+        source TEXT NOT NULL DEFAULT 'manual',
+        import_snapshot_id INTEGER,
+        created_at TEXT NOT NULL
+    )
+"""
+ACCOUNT_TRANSACTIONS_INDEX_SQL = (
+    "CREATE INDEX IF NOT EXISTS idx_account_transactions_account_month ON account_transactions(account_key, month_date)"
+)
+ACCOUNT_TRANSACTIONS_IMPORT_INDEX_SQL = (
+    "CREATE INDEX IF NOT EXISTS idx_account_transactions_import ON account_transactions(import_snapshot_id)"
+)
+
 # Default accounts used both for first-run bootstrap (app.py::init_db) and
 # for generating mock data with familiar/consistent colors.
 SEED_ACCOUNTS = ["checking", "saving", "k401", "roth", "hsa", "robinhood", "crypto", "car"]
@@ -77,16 +108,19 @@ _BASE_SNAPSHOT_COLS = {"date", "net_worth", "career_label"}
 def dump_database(conn):
     """Read the full database into one JSON-serializable backup envelope.
 
-    Reads accounts, monthly_snapshots (dynamic columns via PRAGMA), and
+    Reads accounts, monthly_snapshots (dynamic columns via PRAGMA),
     import_snapshots (with each row's `lines` JSON blob decoded back into
-    a list).
+    a list), and account_transactions (with `import_snapshot_id` translated
+    into a position index into the `import_snapshots` list, since raw ids
+    aren't stable across a restore's DROP/recreate).
 
     Args:
         conn: An open sqlite3 connection.
 
     Returns:
         A dict with `schema_version`, `exported_at`, `accounts`,
-        `monthly_snapshots`, and `import_snapshots` keys.
+        `monthly_snapshots`, `import_snapshots`, and `account_transactions`
+        keys.
     """
     accounts = [
         dict(r)
@@ -99,16 +133,28 @@ def dump_database(conn):
     col_list = ", ".join(f'"{c}"' for c in snapshot_cols)
     snapshots = [dict(r) for r in conn.execute(f"SELECT {col_list} FROM monthly_snapshots ORDER BY date").fetchall()]
 
+    import_rows = conn.execute(
+        "SELECT id, month_date, imported_at, filename, lines FROM import_snapshots ORDER BY imported_at"
+    ).fetchall()
+    id_to_index = {row["id"]: i for i, row in enumerate(import_rows)}
     imports = []
-    for r in conn.execute(
-        "SELECT month_date, imported_at, filename, lines FROM import_snapshots ORDER BY imported_at"
-    ).fetchall():
-        row = dict(r)
+    for r in import_rows:
+        row = {k: r[k] for k in ("month_date", "imported_at", "filename", "lines")}
         try:
             row["lines"] = json.loads(row["lines"])
         except (json.JSONDecodeError, TypeError):
             row["lines"] = []
         imports.append(row)
+
+    transactions = []
+    for r in conn.execute(
+        "SELECT account_key, month_date, txn_date, description, amount, type, source, "
+        "import_snapshot_id, created_at FROM account_transactions ORDER BY month_date, account_key, txn_date, id"
+    ).fetchall():
+        row = dict(r)
+        import_snapshot_id = row.pop("import_snapshot_id")
+        row["import_snapshot_index"] = id_to_index.get(import_snapshot_id) if import_snapshot_id is not None else None
+        transactions.append(row)
 
     return {
         "schema_version": SCHEMA_VERSION,
@@ -116,6 +162,7 @@ def dump_database(conn):
         "accounts": accounts,
         "monthly_snapshots": snapshots,
         "import_snapshots": imports,
+        "account_transactions": transactions,
     }
 
 
@@ -135,7 +182,7 @@ def validate_payload(payload):
     if not isinstance(payload, dict):
         return "Backup file must contain a JSON object."
 
-    for field in ("accounts", "monthly_snapshots", "import_snapshots"):
+    for field in ("accounts", "monthly_snapshots", "import_snapshots", "account_transactions"):
         if field not in payload:
             return f"Missing required field: {field}"
         if not isinstance(payload[field], list):
@@ -177,11 +224,35 @@ def validate_payload(payload):
         if not isinstance(imp.get("lines"), list):
             return "Each import snapshot's 'lines' must be a list."
 
+    num_imports = len(payload["import_snapshots"])
+    for txn in payload["account_transactions"]:
+        if not isinstance(txn, dict):
+            return "Each account transaction must be an object."
+        key = txn.get("account_key")
+        if not isinstance(key, str) or key not in seen_keys:
+            return f"Account transaction references unknown account key: {key!r}"
+        if not isinstance(txn.get("month_date"), str) or not txn["month_date"]:
+            return "Each account transaction needs a 'month_date' string."
+        if not isinstance(txn.get("txn_date"), str) or not txn["txn_date"]:
+            return "Each account transaction needs a 'txn_date' string."
+        if not isinstance(txn.get("amount"), (int, float)):
+            return f"Account transaction for '{key}' has a non-numeric amount."
+        if txn.get("type") not in TRANSACTION_TYPES:
+            return f"Account transaction for '{key}' has invalid type: {txn.get('type')!r}"
+        if txn.get("source") not in TRANSACTION_SOURCES:
+            return f"Account transaction for '{key}' has invalid source: {txn.get('source')!r}"
+        idx = txn.get("import_snapshot_index")
+        if txn["source"] == "import":
+            if not isinstance(idx, int) or isinstance(idx, bool) or not (0 <= idx < num_imports):
+                return f"Account transaction for '{key}' has an invalid import_snapshot_index: {idx!r}"
+        elif idx is not None:
+            return f"Account transaction for '{key}' has source 'manual' but sets import_snapshot_index."
+
     return None
 
 
 def restore_database(conn, payload):
-    """Wipe and recreate all 3 tables from a validated backup payload.
+    """Wipe and recreate all 4 tables from a validated backup payload.
 
     Adds any account-key or snapshot columns present in the payload but
     missing from the freshly created `monthly_snapshots` table via
@@ -202,9 +273,13 @@ def restore_database(conn, payload):
         conn.execute("DROP TABLE IF EXISTS accounts")
         conn.execute("DROP TABLE IF EXISTS monthly_snapshots")
         conn.execute("DROP TABLE IF EXISTS import_snapshots")
+        conn.execute("DROP TABLE IF EXISTS account_transactions")
         conn.execute(ACCOUNTS_SCHEMA_SQL)
         conn.execute(MONTHLY_SNAPSHOTS_BASE_SCHEMA_SQL)
         conn.execute(IMPORT_SNAPSHOTS_SCHEMA_SQL)
+        conn.execute(ACCOUNT_TRANSACTIONS_SCHEMA_SQL)
+        conn.execute(ACCOUNT_TRANSACTIONS_INDEX_SQL)
+        conn.execute(ACCOUNT_TRANSACTIONS_IMPORT_INDEX_SQL)
 
         for acct in payload["accounts"]:
             conn.execute(
@@ -239,14 +314,36 @@ def restore_database(conn, payload):
                 [snap[c] for c in cols],
             )
 
+        new_import_ids = []
         for imp in payload["import_snapshots"]:
-            conn.execute(
+            cur = conn.execute(
                 "INSERT INTO import_snapshots (month_date, imported_at, filename, lines) VALUES (?, ?, ?, ?)",
                 (
                     imp["month_date"],
                     imp["imported_at"],
                     imp.get("filename") or "",
                     json.dumps(imp["lines"]),
+                ),
+            )
+            new_import_ids.append(cur.lastrowid)
+
+        for txn in payload["account_transactions"]:
+            idx = txn.get("import_snapshot_index")
+            import_snapshot_id = new_import_ids[idx] if idx is not None else None
+            conn.execute(
+                "INSERT INTO account_transactions "
+                "(account_key, month_date, txn_date, description, amount, type, source, "
+                "import_snapshot_id, created_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)",
+                (
+                    txn["account_key"],
+                    txn["month_date"],
+                    txn["txn_date"],
+                    txn.get("description"),
+                    txn["amount"],
+                    txn["type"],
+                    txn["source"],
+                    import_snapshot_id,
+                    txn.get("created_at") or datetime.now().isoformat(),
                 ),
             )
 

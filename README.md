@@ -45,8 +45,12 @@ personal sandbox per visitor rather than one shared public URL.)
   flow; `miscellaneous` accounts are tracked over time (they show up in the trends
   chart) but are intentionally excluded from both calculations. "Change Type" moves an
   account between categories after creation without deleting/recreating it.
-- **Monthly entry** — a form for entering each account's balance for a month, with
-  support for simple formulas in fields.
+- **Monthly entry** — each account's balance for a month is *derived*, never typed in
+  directly: every dollar that affects it is a dated transaction (an imported statement
+  line, or a manual entry you add by hand, either a `+`/`-` delta or a "set balance to"
+  reading). The displayed balance is always the replay of that month's transactions on
+  top of the account's running total, so editing or deleting one transaction can never
+  silently corrupt an unrelated manual adjustment.
 - **Statement import** — upload a bank statement (PDF or CSV) and have it parsed into
   transaction lines:
   - Heuristic/regex parsing works out of the box (`pdf_parser.py`, `csv_parser.py`).
@@ -55,8 +59,9 @@ personal sandbox per visitor rather than one shared public URL.)
     before anything is sent to the API. This is entirely optional — parsing falls back
     to heuristics if no API key is configured.
   - Imports are previewed first; nothing is written to your balances until you save the
-    import snapshot. Deleting a saved import automatically reverses its effect on the
-    corresponding month's balances.
+    import snapshot, which inserts one transaction per assigned line. Deleting a saved
+    import removes exactly those transactions and recomputes balances from scratch —
+    never a delta guessed against whatever the balance currently shows.
 - **Backup & restore** — export/import your entire database as a versioned JSON file,
   plus CSV export.
 - **Mock data generator** — generate a reproducible fake dataset for local development
@@ -84,25 +89,29 @@ A small Flask monolith — no build step, no SPA framework:
 |---|---|
 | `GET /` | Dashboard: net worth chart, breakdown, allocation trend, account trends |
 | `GET /projected` | Projected net worth: compound-interest calculator overlaid on historical data |
-| `GET/POST /entry` | Monthly balance entry form |
+| `GET/POST /entry` | Monthly entry page (date/life-update label only — balances come from transactions) |
 | `GET /accounts` | Account list/management page |
 | `POST /accounts` | Create an account |
 | `PATCH /api/accounts/<key>` | Update an account (`label`, `account_type`, and/or `is_active`) |
-| `DELETE /api/accounts/<key>` | Delete an account |
+| `DELETE /api/accounts/<key>` | Delete an account (and its transactions) |
 | `GET /transactions` | Transaction/import history view |
-| `GET /api/months/<month>` | JSON data feeding the dashboard charts, for a given `YYYY-MM` |
-| `DELETE /api/months/<month>` | Delete a month's data |
+| `GET /api/months/<month>` | Cached balances/net worth for a given `YYYY-MM` |
+| `DELETE /api/months/<month>` | Delete a month's data and cascade-recompute forward |
+| `GET /api/months/<month>/transactions` | List that month's transactions |
+| `POST /api/months/<month>/transactions` | Add a manual transaction (`delta` or `absolute`) |
+| `PATCH /api/transactions/<id>` | Edit a manual transaction |
+| `DELETE /api/transactions/<id>` | Delete a manual transaction |
 | `POST /api/statement-previews` | Upload and parse a PDF/CSV statement (preview only) |
 | `GET /api/import-snapshots` | List saved import snapshots |
-| `POST /api/import-snapshots` | Persist a parsed statement, applying it to balances |
-| `DELETE /api/import-snapshots/<id>` | Delete a saved import, reversing its balance effect |
+| `POST /api/import-snapshots` | Persist a parsed statement as transactions |
+| `DELETE /api/import-snapshots/<id>` | Delete a saved import and its linked transactions |
 | `GET /export` | CSV export |
 | `GET /backups` | Full database export (JSON) |
 | `POST /backups/restore` | Restore database from a JSON export |
 
 ## Data model
 
-Three SQLite tables, defined in `db_backup.py`. There are no foreign keys — the tables
+Four SQLite tables, defined in `db_backup.py`. There are no foreign keys — the tables
 are related by account `key` and snapshot `date`/`month_date` convention rather than
 relational constraints.
 
@@ -111,22 +120,42 @@ relational constraints.
   (canonical set in `db_backup.ACCOUNT_TYPES`). Only `asset`/`liability` feed net worth
   and only `income`/`expense` feed cash flow; `miscellaneous` accounts are excluded from
   both by design — they exist purely to track a balance over time.
+- **`account_transactions`** — the source of truth for every account balance:
+  `id, account_key, month_date, txn_date, description, amount, type, source,
+  import_snapshot_id, created_at`. `type` is `delta` (add/subtract a change) or
+  `absolute` (set the balance to this value); `source` is `manual` or `import`
+  (`import_snapshot_id` links import-sourced rows back to the `import_snapshots` row
+  that created them). `balances.recompute_account_balances` replays a month's
+  transactions on top of the account's prior cached balance (for `asset`/`liability`
+  accounts, which carry forward month to month) or from 0 (for `income`/`expense`/
+  `miscellaneous` accounts, which represent that single month's flow, not a running
+  balance) to produce the cached value written into `monthly_snapshots`. It is the
+  *only* place a balance column is ever written — there is no direct "type a new
+  balance" path anymore.
 - **`monthly_snapshots`** — one row per month (`date` is unique), plus `net_worth` and
   `career_label`. In addition to those fixed columns, there is **one dynamic column per
   account key**, added or dropped via `ALTER TABLE` as accounts are created or deleted.
-  This makes the table a pivoted, point-in-time balance sheet: one row per month, one
-  column per account.
+  These per-account columns are a **cache** of `account_transactions`, kept in sync by
+  `balances.recompute_account_balances`/`recompute_net_worth` — not a place to write
+  balances directly.
 - **`import_snapshots`** — one row per imported bank statement: `id, month_date,
   imported_at, filename, lines`, where `lines` is a JSON array of parsed transaction
-  lines (each with an `account_key` and `amount`). This is where transaction data
-  actually lives — there is no separate `transactions` table.
+  lines (each with an `account_key` and `amount`), kept as a display/audit record
+  (including skipped/unassigned lines, which have no equivalent in
+  `account_transactions`). Saving an import also inserts one `account_transactions` row
+  per assigned line.
 
 **A naming note**: "snapshot" refers to two different things in this codebase.
 `monthly_snapshots` are net-worth/balance-sheet rows (what powers the dashboard).
 `import_snapshots` are saved statement imports (what powers the transactions view).
-An uploaded statement only becomes an `import_snapshots` row — and only then applies to
-the matching `monthly_snapshots` row — once you explicitly save it; uploading alone just
-produces a preview.
+An uploaded statement only becomes an `import_snapshots` row — and only then affects
+`monthly_snapshots` (by inserting `account_transactions` rows and recomputing) — once
+you explicitly save it; uploading alone just produces a preview.
+
+Existing databases created before this transaction model was introduced have raw
+`monthly_snapshots` balances with no `account_transactions` history behind them. Run
+`python scripts/migrate_to_transactions.py` once to convert each existing (account,
+month) balance into an equivalent `absolute` transaction, preserving history exactly.
 
 ## Getting started
 

@@ -1,6 +1,89 @@
 {% extends "base.html" %}
 {% block content %}
 
+{% macro account_section(title, subtitle, accounts, heading_color=None) %}
+<div style="border-top: 1px solid #2a2d3a; margin: 24px 0;"></div>
+<h2 style="margin-bottom:4px{% if heading_color %};color:{{ heading_color }}{% endif %}">{{ title }}</h2>
+{% if subtitle %}<p class="hint" style="margin-bottom:16px">{{ subtitle }}</p>{% endif %}
+<div class="account-grid">
+  {% for acct in accounts %}
+  <div class="account-row">
+    <div class="account-row-head">
+      <label>{{ acct.label }}</label>
+      <span class="account-balance" data-key="{{ acct.key }}">—</span>
+    </div>
+    <div class="account-txns" data-key="{{ acct.key }}">
+      <div class="account-txns-empty">No transactions yet</div>
+    </div>
+  </div>
+  {% endfor %}
+</div>
+{% if accounts %}
+<div class="add-txn-row">
+  <div class="add-txn-field" style="flex:1;min-width:150px">
+    <label>Account</label>
+    <select class="add-txn-account">
+      {% for acct in accounts %}<option value="{{ acct.key }}">{{ acct.label }}</option>{% endfor %}
+    </select>
+  </div>
+  <div class="add-txn-field" style="width:140px">
+    <label>Type</label>
+    <select class="add-txn-type">
+      <option value="delta">Add/subtract</option>
+      <option value="absolute">Set balance to</option>
+    </select>
+  </div>
+  <div class="add-txn-field" style="width:120px">
+    <label>Amount</label>
+    <input type="text" class="add-txn-amount" placeholder="0">
+  </div>
+  <div class="add-txn-field" style="width:150px">
+    <label>Date <span style="text-transform:none">(optional)</span></label>
+    <input type="date" class="add-txn-date">
+  </div>
+  <div class="add-txn-field" style="flex:1;min-width:150px">
+    <label>Description <span style="text-transform:none">(optional)</span></label>
+    <input type="text" class="add-txn-desc" placeholder="e.g. Cash gift, statement balance">
+  </div>
+  <button type="button" class="add-txn-submit">Add</button>
+</div>
+{% endif %}
+{% endmacro %}
+
+<style>
+  .account-grid { display:grid; grid-template-columns:repeat(auto-fit,minmax(260px,1fr)); gap:16px; }
+  .account-row { background:var(--bg); border:1px solid var(--border); border-radius:8px; padding:12px 14px; }
+  .account-row-head { display:flex; justify-content:space-between; align-items:baseline; gap:8px; margin-bottom:6px; }
+  .account-row-head label { margin-bottom:0; }
+  .account-balance { font-family:monospace; font-weight:600; font-size:0.95rem; color:var(--text); white-space:nowrap; }
+  .account-txns-empty { font-size:0.78rem; color:var(--muted); padding:4px 0; }
+  .txn-row { border-top:1px solid var(--border); padding:6px 0; }
+  .txn-row-main { display:flex; justify-content:space-between; align-items:flex-start; gap:8px; }
+  .txn-row-left { min-width:0; }
+  .txn-desc { font-size:0.82rem; color:var(--text); overflow-wrap:anywhere; }
+  .txn-meta { font-size:0.7rem; color:var(--muted); margin-top:1px; }
+  .txn-row-right { display:flex; align-items:center; gap:6px; flex-shrink:0; }
+  .txn-amount { font-family:monospace; font-size:0.82rem; color:var(--text); white-space:nowrap; }
+  .txn-badge { font-size:0.62rem; font-weight:700; text-transform:uppercase; letter-spacing:0.04em;
+               padding:1px 6px; border-radius:999px; background:rgba(148,163,184,0.12); color:var(--muted);
+               white-space:nowrap; }
+  .txn-actions { display:flex; gap:6px; margin-top:4px; }
+  .txn-action-btn { background:none; border:1px solid var(--border); color:var(--muted); cursor:pointer;
+                     font-size:0.7rem; border-radius:4px; padding:2px 8px; }
+  .txn-action-danger { border-color:#ef4444; color:#ef4444; }
+  .txn-action-primary { border-color:var(--accent); color:var(--accent); }
+  .txn-edit-row { display:flex; flex-wrap:wrap; gap:6px; align-items:center; padding:4px 0; }
+  .txn-edit-row input, .txn-edit-row select { background:var(--surface); border:1px solid var(--border);
+      border-radius:6px; padding:4px 8px; color:var(--text); font-size:0.78rem; }
+  .add-txn-row { display:flex; gap:10px; flex-wrap:wrap; align-items:flex-end; margin-top:14px; }
+  .add-txn-field label { display:block; font-size:0.7rem; color:var(--muted); margin-bottom:4px;
+      text-transform:uppercase; letter-spacing:0.05em; }
+  .add-txn-field input, .add-txn-field select { width:100%; background:var(--bg); border:1px solid var(--border);
+      border-radius:8px; padding:8px 10px; color:var(--text); font-size:0.85rem; }
+  .add-txn-submit { background:var(--accent); color:white; border:none; border-radius:8px; padding:9px 20px;
+      font-size:0.85rem; font-weight:600; cursor:pointer; white-space:nowrap; }
+</style>
+
 <div class="card">
   <div style="margin-bottom:20px">
     <button type="button" id="import-btn"
@@ -24,7 +107,7 @@
         <button type="button" id="apply-btn"
                 style="background:var(--accent);color:white;border:none;border-radius:6px;
                        padding:8px 18px;font-size:0.85rem;font-weight:600;cursor:pointer">
-          Apply to Form
+          Save Import
         </button>
         <button type="button" id="import-close"
                 style="background:transparent;border:none;color:var(--muted);cursor:pointer;
@@ -77,7 +160,7 @@
   {% endif %}
 
   <div id="existing-month-warning" style="display:none;background:rgba(234,179,8,0.15);border:1px solid #ca8a04;color:#fde68a;border-radius:8px;padding:12px 16px;font-size:0.875rem;margin-bottom:16px">
-    &#9888; Data already exists for this month. Fields have been pre-filled with the current values — review before saving.
+    &#9888; Data already exists for this month. Existing transactions are shown below — review before adding more.
   </div>
 
   <form method="POST">
@@ -108,109 +191,31 @@
     </div>
 
     {% if active_income %}
-    <div style="border-top: 1px solid #2a2d3a; margin: 24px 0;"></div>
-    <h2 style="margin-bottom:4px">Income</h2>
-    <p class="hint" style="margin-bottom:16px">Income sources (salary, freelance, rental income, etc.)</p>
-    <div class="form-grid">
-      {% for acct in active_income %}
-      <div class="field">
-        <label>{{ acct.label }}</label>
-        <input type="text" name="{{ acct.key }}" data-account-key="{{ acct.key }}"
-               {% if editing %}
-               value="{{ '{:,.0f}'.format(editing[acct.key]) if editing.get(acct.key) is not none and editing[acct.key] != 0 else '' }}"
-               {% else %}
-               placeholder="0"
-               {% endif %}>
-      </div>
-      {% endfor %}
-    </div>
+    {{ account_section("Income", "Income sources (salary, freelance, rental income, etc.)", active_income) }}
     {% endif %}
 
     {% if active_expenses %}
-    <div style="border-top: 1px solid #2a2d3a; margin: 24px 0;"></div>
-    <h2 style="margin-bottom:4px">Expenses</h2>
-    <p class="hint" style="margin-bottom:16px">Monthly recurring costs (rent, subscriptions, etc.)</p>
-    <div class="form-grid">
-      {% for acct in active_expenses %}
-      <div class="field">
-        <label>{{ acct.label }}</label>
-        <input type="text" name="{{ acct.key }}" data-account-key="{{ acct.key }}"
-               {% if editing %}
-               value="{{ '{:,.0f}'.format(editing[acct.key]) if editing.get(acct.key) is not none and editing[acct.key] != 0 else '' }}"
-               {% else %}
-               placeholder="0"
-               {% endif %}>
-      </div>
-      {% endfor %}
-    </div>
+    {{ account_section("Expenses", "Monthly recurring costs (rent, subscriptions, etc.)", active_expenses) }}
     {% endif %}
 
     {% if active_miscellaneous %}
-    <div style="border-top: 1px solid #2a2d3a; margin: 24px 0;"></div>
-    <h2 style="margin-bottom:4px">Miscellaneous</h2>
-    <p class="hint" style="margin-bottom:16px">Anything that doesn't fit elsewhere. Tracked over time, but not included in net worth or cash flow.</p>
-    <div class="form-grid">
-      {% for acct in active_miscellaneous %}
-      <div class="field">
-        <label>{{ acct.label }}</label>
-        <input type="text" name="{{ acct.key }}" data-account-key="{{ acct.key }}"
-               {% if editing %}
-               value="{{ '{:,.0f}'.format(editing[acct.key]) if editing.get(acct.key) is not none and editing[acct.key] != 0 else '' }}"
-               {% else %}
-               placeholder="0"
-               {% endif %}>
-      </div>
-      {% endfor %}
-    </div>
+    {{ account_section("Miscellaneous", "Anything that doesn't fit elsewhere. Tracked over time, but not included in net worth or cash flow.", active_miscellaneous) }}
     {% endif %}
 
-    <div style="border-top: 1px solid #2a2d3a; margin: 24px 0;"></div>
-    <h2 style="margin-bottom:16px">Account Balances</h2>
-
-    <div class="form-grid">
-      {% for acct in active_assets %}
-      <div class="field">
-        <label>{{ acct.label }}</label>
-        <input type="text" name="{{ acct.key }}" data-account-key="{{ acct.key }}"
-               {% if editing %}
-               value="{{ '{:,.0f}'.format(editing[acct.key]) if editing.get(acct.key) is not none and editing[acct.key] != 0 else '' }}"
-               {% else %}
-               placeholder="0"
-               {% endif %}>
-      </div>
-      {% endfor %}
-    </div>
+    {{ account_section("Account Balances", None, active_assets) }}
 
     {% if active_liabilities %}
-    <div style="border-top: 1px solid #2a2d3a; margin: 24px 0;"></div>
-    <h2 style="margin-bottom:4px;color:#ef4444">Debts</h2>
-    <p class="hint" style="margin-bottom:16px">Balances here are subtracted from assets to compute net worth.</p>
-
-    <div class="form-grid">
-      {% for acct in active_liabilities %}
-      <div class="field">
-        <label>{{ acct.label }}</label>
-        <input type="text" name="{{ acct.key }}" data-account-key="{{ acct.key }}"
-               {% if editing %}
-               value="{{ '{:,.0f}'.format(editing[acct.key]) if editing.get(acct.key) is not none and editing[acct.key] != 0 else '' }}"
-               {% else %}
-               placeholder="0"
-               {% endif %}>
-      </div>
-      {% endfor %}
-    </div>
+    {{ account_section("Debts", "Balances here are subtracted from assets to compute net worth.", active_liabilities, "#ef4444") }}
     {% endif %}
 
     <div style="border-top: 1px solid #2a2d3a; margin: 24px 0;"></div>
     <div class="field" style="max-width:280px">
       <label>Net Worth</label>
       <div id="net-worth-display" style="font-size:1.25rem;font-weight:600;padding:8px 0;color:var(--text)">—</div>
-      <input type="hidden" name="net_worth" id="net-worth-hidden">
     </div>
 
     <div style="display:flex;gap:12px;align-items:center;margin-top:8px">
       <input type="hidden" name="action" id="form-action" value="save">
-      <input type="hidden" name="pending_deleted_snapshot_ids" id="pending-deleted-ids" value="[]">
       <button type="submit" id="save-btn">{{ "Update Snapshot" if editing else "Save Snapshot" }}</button>
       <button type="submit" id="apply-save-btn"
               style="background:var(--surface);border:1px solid var(--border);color:var(--text);
@@ -254,26 +259,10 @@
   </div>
 </div>
 
-<div id="confirm-modal" style="display:none;position:fixed;inset:0;background:rgba(0,0,0,0.65);z-index:50;align-items:center;justify-content:center">
-  <div style="background:#1a1d27;border:1px solid #2a2d3a;border-radius:12px;padding:28px;max-width:420px;width:90%">
-    <h3 style="margin:0 0 8px;font-size:1.1rem;color:var(--text)">Some fields are empty</h3>
-    <p style="color:var(--muted);font-size:0.875rem;margin:0 0 12px">The following accounts have no value entered — they will be saved as $0:</p>
-    <ul id="empty-fields-list" style="color:#fde68a;margin:0 0 24px;padding-left:20px;font-size:0.875rem;line-height:1.8"></ul>
-    <div style="display:flex;gap:12px">
-      <button id="modal-go-back" type="button">Go Back</button>
-      <button id="modal-save-anyway" type="button" style="background:#374151;color:#d1d5db">Save Anyway</button>
-    </div>
-  </div>
-</div>
-
 <script>
-const assetFields     = {{ active_assets | map(attribute='key') | list | tojson }};
-const liabilityFields = {{ active_liabilities | map(attribute='key') | list | tojson }};
-const incomeFields    = {{ active_income | map(attribute='key') | list | tojson }};
-const expenseFields   = {{ active_expenses | map(attribute='key') | list | tojson }};
 const allActiveAccounts = {{ active_accounts | tojson }};
 const netWorthDisplay = document.getElementById('net-worth-display');
-const netWorthHidden  = document.getElementById('net-worth-hidden');
+let currentMonth = {{ (editing.date[:7] if editing else prefill_date) | tojson }};
 
 function evaluateFormula(raw) {
   const s = raw.replace(/[$,\s]/g, '');
@@ -282,42 +271,277 @@ function evaluateFormula(raw) {
   return tokens ? tokens.reduce((sum, t) => sum + parseFloat(t), 0) : null;
 }
 
-function parseVal(name) {
-  const el = document.querySelector(`input[name="${name}"]`);
-  return parseFloat((el?.value || '').replace(/[$,]/g, '')) || 0;
+function parseAmountClient(raw) {
+  const result = evaluateFormula(raw);
+  if (result !== null) return result;
+  const cleaned = raw.replace(/[$,\s]/g, '');
+  const num = parseFloat(cleaned);
+  return isNaN(num) ? null : num;
 }
 
-function recalc() {
-  const assets = assetFields.reduce((s, n) => s + parseVal(n), 0);
-  const debts  = liabilityFields.reduce((s, n) => s + parseVal(n), 0);
-  const net = assets - debts;
-  if (assets > 0 || debts > 0) {
-    netWorthDisplay.textContent = '$' + net.toLocaleString('en-US', {maximumFractionDigits: 0});
-    netWorthDisplay.style.color = net >= 0 ? 'var(--text)' : '#ef4444';
-    netWorthHidden.value = net.toFixed(2);
-  } else {
+function formatMoney(v) {
+  return '$' + Math.abs(v).toLocaleString('en-US', {minimumFractionDigits: 2, maximumFractionDigits: 2});
+}
+
+function formatBalance(v) {
+  if (v === null || v === undefined) return '—';
+  return (v < 0 ? '-' : '') + formatMoney(v);
+}
+
+function formatAmount(txn) {
+  if (txn.type === 'absolute') return '= ' + formatMoney(txn.amount);
+  return (txn.amount < 0 ? '−' : '+') + formatMoney(txn.amount);
+}
+
+function updateNetWorth(net_worth) {
+  if (net_worth === null || net_worth === undefined) {
     netWorthDisplay.textContent = '—';
     netWorthDisplay.style.color = 'var(--text)';
-    netWorthHidden.value = '';
+  } else {
+    netWorthDisplay.textContent = formatBalance(net_worth);
+    netWorthDisplay.style.color = net_worth >= 0 ? 'var(--text)' : '#ef4444';
   }
 }
 
-[...assetFields, ...liabilityFields].forEach(name => {
-  document.querySelector(`input[name="${name}"]`)?.addEventListener('input', recalc);
-});
+function renderAccountBalance(key, value) {
+  const el = document.querySelector(`.account-balance[data-key="${CSS.escape(key)}"]`);
+  if (el) el.textContent = formatBalance(value);
+}
 
-document.querySelectorAll('input[data-account-key]').forEach(el => {
-  el.addEventListener('blur', () => {
-    const result = evaluateFormula(el.value);
-    if (result !== null) {
-      const clamped = Math.max(0, result);
-      el.value = clamped.toLocaleString('en-US', {maximumFractionDigits: 2}).replace(/\.00$/, '');
-      recalc();
+function buildTxnRow(txn) {
+  const row = document.createElement('div');
+  row.className = 'txn-row';
+  row.dataset.txnId = txn.id;
+
+  const main = document.createElement('div');
+  main.className = 'txn-row-main';
+
+  const left = document.createElement('div');
+  left.className = 'txn-row-left';
+  const desc = document.createElement('div');
+  desc.className = 'txn-desc';
+  desc.textContent = txn.description || (txn.type === 'absolute' ? 'Balance set' : 'Manual entry');
+  const meta = document.createElement('div');
+  meta.className = 'txn-meta';
+  meta.textContent = txn.txn_date || '';
+  left.appendChild(desc);
+  left.appendChild(meta);
+
+  const right = document.createElement('div');
+  right.className = 'txn-row-right';
+  const amt = document.createElement('span');
+  amt.className = 'txn-amount';
+  amt.textContent = formatAmount(txn);
+  const badge = document.createElement('span');
+  badge.className = 'txn-badge';
+  badge.textContent = txn.source === 'import' ? 'Import' : 'Manual';
+  right.appendChild(amt);
+  right.appendChild(badge);
+
+  main.appendChild(left);
+  main.appendChild(right);
+  row.appendChild(main);
+
+  if (txn.source === 'manual') {
+    const actions = document.createElement('div');
+    actions.className = 'txn-actions';
+
+    const editBtn = document.createElement('button');
+    editBtn.type = 'button';
+    editBtn.className = 'txn-action-btn';
+    editBtn.textContent = 'Edit';
+    editBtn.addEventListener('click', () => startEditTxn(row, txn));
+
+    const delBtn = document.createElement('button');
+    delBtn.type = 'button';
+    delBtn.className = 'txn-action-btn txn-action-danger';
+    delBtn.textContent = 'Delete';
+    let confirmTimer = null;
+    delBtn.addEventListener('click', () => {
+      if (delBtn.dataset.confirming !== 'true') {
+        delBtn.dataset.confirming = 'true';
+        delBtn.textContent = 'Confirm?';
+        confirmTimer = setTimeout(() => {
+          delBtn.dataset.confirming = '';
+          delBtn.textContent = 'Delete';
+        }, 3000);
+        return;
+      }
+      clearTimeout(confirmTimer);
+      deleteTransaction(txn.id);
+    });
+
+    actions.appendChild(editBtn);
+    actions.appendChild(delBtn);
+    row.appendChild(actions);
+  }
+
+  return row;
+}
+
+function startEditTxn(row, txn) {
+  row.innerHTML = '';
+  const editRow = document.createElement('div');
+  editRow.className = 'txn-edit-row';
+
+  const dateInput = document.createElement('input');
+  dateInput.type = 'date';
+  dateInput.value = txn.txn_date || '';
+
+  const descInput = document.createElement('input');
+  descInput.type = 'text';
+  descInput.value = txn.description || '';
+  descInput.placeholder = 'Description';
+
+  const typeSel = document.createElement('select');
+  typeSel.appendChild(new Option('Add/subtract', 'delta'));
+  typeSel.appendChild(new Option('Set balance to', 'absolute'));
+  typeSel.value = txn.type;
+
+  const amtInput = document.createElement('input');
+  amtInput.type = 'text';
+  amtInput.value = txn.amount;
+
+  const saveBtn = document.createElement('button');
+  saveBtn.type = 'button';
+  saveBtn.className = 'txn-action-btn txn-action-primary';
+  saveBtn.textContent = 'Save';
+  saveBtn.addEventListener('click', async () => {
+    const amount = parseAmountClient(amtInput.value);
+    if (amount === null) return;
+    await fetch('/api/transactions/' + txn.id, {
+      method: 'PATCH',
+      headers: {'Content-Type': 'application/json'},
+      body: JSON.stringify({
+        type: typeSel.value,
+        amount: amount,
+        description: descInput.value,
+        txn_date: dateInput.value,
+      }),
+    });
+    refreshMonthState(currentMonth);
+  });
+
+  const cancelBtn = document.createElement('button');
+  cancelBtn.type = 'button';
+  cancelBtn.className = 'txn-action-btn';
+  cancelBtn.textContent = 'Cancel';
+  cancelBtn.addEventListener('click', () => refreshMonthState(currentMonth));
+
+  [dateInput, descInput, typeSel, amtInput, saveBtn, cancelBtn].forEach(el => editRow.appendChild(el));
+  row.appendChild(editRow);
+}
+
+async function deleteTransaction(id) {
+  await fetch('/api/transactions/' + id, {method: 'DELETE'});
+  refreshMonthState(currentMonth);
+}
+
+function renderAccountTransactions(key, txns) {
+  const container = document.querySelector(`.account-txns[data-key="${CSS.escape(key)}"]`);
+  if (!container) return;
+  container.innerHTML = '';
+  if (!txns.length) {
+    const empty = document.createElement('div');
+    empty.className = 'account-txns-empty';
+    empty.textContent = 'No transactions yet';
+    container.appendChild(empty);
+    return;
+  }
+  txns.forEach(txn => container.appendChild(buildTxnRow(txn)));
+}
+
+async function loadMonthData(month) {
+  if (!/^\d{4}-\d{2}$/.test(month)) return;
+  try {
+    const [monthRes, txnRes] = await Promise.all([
+      fetch('/api/months/' + encodeURIComponent(month)),
+      fetch('/api/months/' + encodeURIComponent(month) + '/transactions'),
+    ]);
+    const monthJson = await monthRes.json();
+    const txns = await txnRes.json();
+
+    allActiveAccounts.forEach(a => renderAccountBalance(a.key, monthJson.exists ? monthJson.data[a.key] : null));
+    updateNetWorth(monthJson.exists ? monthJson.data.net_worth : null);
+
+    const byAccount = {};
+    txns.forEach(t => { (byAccount[t.account_key] = byAccount[t.account_key] || []).push(t); });
+    allActiveAccounts.forEach(a => renderAccountTransactions(a.key, byAccount[a.key] || []));
+  } catch (e) { /* ignore */ }
+}
+
+async function refreshMonthState(month) {
+  if (!/^\d{4}-\d{2}$/.test(month)) return;
+  currentMonth = month;
+  const dateInput = document.getElementById('date-input');
+  const warning = document.getElementById('existing-month-warning');
+  const deleteSection = document.getElementById('delete-section');
+  try {
+    const res = await fetch('/api/months/' + encodeURIComponent(month));
+    const json = await res.json();
+    if (json.exists) {
+      if (dateInput) warning.style.display = 'block';
+      deleteSection.style.display = 'block';
+      document.getElementById('delete-date-input').value = json.data.date;
+      document.getElementById('delete-modal-month').textContent = month;
+      document.getElementById('delete-modal-month2').textContent = month;
+      if (dateInput) {
+        const label = document.querySelector('input[name="career_label"]');
+        if (label) label.value = json.data.career_label ?? '';
+      }
+    } else if (dateInput) {
+      warning.style.display = 'none';
+      deleteSection.style.display = 'none';
+      const label = document.querySelector('input[name="career_label"]');
+      if (label) label.value = '';
+    }
+  } catch (e) { /* ignore */ }
+  await loadMonthData(month);
+  try {
+    const snapRes = await fetch('/api/import-snapshots?date=' + encodeURIComponent(month));
+    renderImportHistory(await snapRes.json());
+  } catch (e) { /* ignore */ }
+}
+
+document.querySelectorAll('.add-txn-row').forEach(rowEl => {
+  const acctSel  = rowEl.querySelector('.add-txn-account');
+  const typeSel  = rowEl.querySelector('.add-txn-type');
+  const amtInput = rowEl.querySelector('.add-txn-amount');
+  const dateInput = rowEl.querySelector('.add-txn-date');
+  const descInput = rowEl.querySelector('.add-txn-desc');
+  const submitBtn = rowEl.querySelector('.add-txn-submit');
+
+  amtInput.addEventListener('blur', () => {
+    const result = evaluateFormula(amtInput.value);
+    if (result !== null) amtInput.value = result;
+  });
+
+  submitBtn.addEventListener('click', async () => {
+    if (!/^\d{4}-\d{2}$/.test(currentMonth)) return;
+    const accountKey = acctSel.value;
+    const rawAmount = amtInput.value.trim();
+    if (!accountKey || !rawAmount) return;
+
+    const res = await fetch('/api/months/' + encodeURIComponent(currentMonth) + '/transactions', {
+      method: 'POST',
+      headers: {'Content-Type': 'application/json'},
+      body: JSON.stringify({
+        account_key: accountKey,
+        type: typeSel.value,
+        amount: rawAmount,
+        description: descInput.value,
+        txn_date: dateInput.value,
+      }),
+    });
+    const json = await res.json();
+    if (json.ok) {
+      amtInput.value = '';
+      descInput.value = '';
+      dateInput.value = '';
+      refreshMonthState(currentMonth);
     }
   });
 });
-
-recalc();
 
 // Block Enter from submitting the form from any text input or select
 document.querySelector('form').addEventListener('keydown', function (e) {
@@ -325,45 +549,6 @@ document.querySelector('form').addEventListener('keydown', function (e) {
     e.preventDefault();
   }
 });
-
-// Warn about empty account fields before saving
-(function () {
-  const form       = document.querySelector('form');
-  const modal      = document.getElementById('confirm-modal');
-  const emptyList  = document.getElementById('empty-fields-list');
-  let allowSubmit  = false;
-
-  const accountLabels = {
-    {% for acct in active_assets + active_liabilities + active_income + active_expenses + active_miscellaneous %}
-    '{{ acct.key }}': '{{ acct.label }}',
-    {% endfor %}
-  };
-
-  form.addEventListener('submit', function (e) {
-    if (allowSubmit) { allowSubmit = false; return; }
-    const empty = [];
-    document.querySelectorAll('[data-account-key]').forEach(function (el) {
-      if (el.value.trim() === '') {
-        empty.push(accountLabels[el.dataset.accountKey] || el.dataset.accountKey);
-      }
-    });
-    if (empty.length > 0) {
-      e.preventDefault();
-      emptyList.innerHTML = empty.map(function (l) { return '<li>' + l + '</li>'; }).join('');
-      modal.style.display = 'flex';
-    }
-  });
-
-  document.getElementById('modal-go-back').addEventListener('click', function () {
-    modal.style.display = 'none';
-  });
-
-  document.getElementById('modal-save-anyway').addEventListener('click', function () {
-    modal.style.display = 'none';
-    allowSubmit = true;
-    form.submit();
-  });
-})();
 
 (function () {
   const deleteBtn     = document.getElementById('delete-btn');
@@ -387,116 +572,21 @@ document.querySelector('form').addEventListener('keydown', function (e) {
 
   {% if not editing %}
   const dateInput = document.getElementById('date-input');
-  const warning   = document.getElementById('existing-month-warning');
   if (!dateInput) return;
 
-  async function checkMonth() {
-    const val = dateInput.value.trim();
-    if (!/^\d{4}-\d{2}$/.test(val)) { warning.style.display = 'none'; deleteSection.style.display = 'none'; renderImportHistory([]); return; }
-    try {
-      const res  = await fetch('/api/months/' + encodeURIComponent(val));
-      const json = await res.json();
-      if (json.exists) {
-        warning.style.display = 'block';
-        deleteSection.style.display = 'block';
-        deleteDateInput.value = json.data.date;
-        deleteModalMonth.textContent  = val;
-        deleteModalMonth2.textContent = val;
-        const d = json.data;
-        const label = document.querySelector('input[name="career_label"]');
-        if (label) label.value = d.career_label ?? '';
-        document.querySelectorAll('[data-account-key]').forEach(el => {
-          const key = el.dataset.accountKey;
-          const raw = d[key];
-          el.value = (raw !== undefined && raw !== null && raw !== 0)
-            ? Math.round(raw).toLocaleString('en-US')
-            : '';
-        });
-        recalc();
-      } else {
-        warning.style.display = 'none';
-        deleteSection.style.display = 'none';
-        const label = document.querySelector('input[name="career_label"]');
-        if (label) label.value = '';
-        document.querySelectorAll('[data-account-key]').forEach(el => { el.value = ''; });
-        recalc();
-      }
-      const snapRes = await fetch('/api/import-snapshots?date=' + encodeURIComponent(val));
-      renderImportHistory(await snapRes.json());
-    } catch (e) {
-      warning.style.display = 'none';
-      deleteSection.style.display = 'none';
-      renderImportHistory([]);
-    }
-  }
-
-  dateInput.addEventListener('change', checkMonth);
-  checkMonth();
+  dateInput.addEventListener('change', () => refreshMonthState(dateInput.value.trim()));
+  refreshMonthState(dateInput.value.trim());
   {% endif %}
 })();
 
+{% if editing %}
+refreshMonthState({{ editing.date[:7] | tojson }});
+{% endif %}
+
 // --- Statement Import ---
-let importSnapshot      = {};   // field values captured when a PDF is loaded
-let importTouchedKeys   = new Set();  // accounts that have ever been assigned by the importer
-let currentImportFilename  = '';
-let editingSnapshotId   = null; // id of snapshot being edited (null = fresh import)
-let preEditFormValues   = null; // form state before Edit was clicked, for cancel restore
-let currentImportLines  = {};   // line id -> full line object (date/direction/source/etc), for apply-btn read-through
-let pendingDeletions    = new Map(); // snapshot.id -> snap, staged for deletion until Save/Apply
-
-function syncPendingDeletedIdsField() {
-  document.getElementById('pending-deleted-ids').value = JSON.stringify([...pendingDeletions.keys()]);
-}
-
-function applySnapshotDelta(snap, sign) {
-  snap.lines.forEach(line => {
-    if (!line.account_key || line.account_key === '__skip__') return;
-    const input = document.querySelector(`input[name="${line.account_key}"]`);
-    if (!input) return;
-    const current = parseFloat((input.value || '').replace(/[$,]/g, '')) || 0;
-    const updated = Math.round((current + sign * line.amount) * 100) / 100;
-    input.value    = updated % 1 === 0 ? String(updated) : updated.toFixed(2);
-  });
-  recalc();
-}
-
-function setAccountFieldsLocked(locked) {
-  document.querySelectorAll('input[data-account-key]').forEach(el => {
-    el.readOnly = locked;
-  });
-}
-
-function saveImportSnapshot() {
-  importSnapshot    = {};
-  importTouchedKeys = new Set();
-  allActiveAccounts.forEach(a => {
-    const input = document.querySelector(`input[name="${a.key}"]`);
-    if (input) importSnapshot[a.key] = parseFloat(input.value.replace(/[$,]/g, '')) || 0;
-  });
-}
-
-function applyCurrentMappings() {
-  const sums = {};
-  document.querySelectorAll('#import-tbody tr').forEach(tr => {
-    const sel   = tr.querySelector('select');
-    const tdAmt = tr.querySelector('td:nth-child(3)');
-    if (!sel || !tdAmt) return;
-    const key = sel.value;
-    if (key === '__skip__') return;
-    sums[key] = (sums[key] || 0) + (parseFloat(tdAmt.dataset.amount) || 0);
-    importTouchedKeys.add(key);
-  });
-
-  importTouchedKeys.forEach(key => {
-    const input = document.querySelector(`input[name="${key}"]`);
-    if (!input) return;
-    const total   = (importSnapshot[key] || 0) + (sums[key] || 0);
-    const rounded = Math.round(total * 100) / 100;
-    input.value   = rounded % 1 === 0 ? String(rounded) : rounded.toFixed(2);
-  });
-
-  recalc();
-}
+let editingSnapshotId  = null; // id of snapshot being edited (null = fresh import)
+let currentImportFilename = '';
+let currentImportLines = {}; // line id -> full line object (date/direction/source/etc), for apply-btn read-through
 
 function buildAssignSelect(lineId, skipHint) {
   const sel = document.createElement('select');
@@ -526,9 +616,6 @@ function buildAssignSelect(lineId, skipHint) {
     sel.value = '__skip__';
   }
 
-  sel.addEventListener('change', () => {
-    applyCurrentMappings();
-  });
   return sel;
 }
 
@@ -599,7 +686,6 @@ document.getElementById('statement-file').addEventListener('change', async (e) =
   errDiv.style.display  = 'none';
   warnDiv.style.display = 'none';
   table.style.display   = 'none';
-  setAccountFieldsLocked(true);
 
   const fd = new FormData();
   fd.append('statement', file);
@@ -616,9 +702,7 @@ document.getElementById('statement-file').addEventListener('change', async (e) =
         warnDiv.textContent   = json.warning;
         warnDiv.style.display = 'block';
       }
-      saveImportSnapshot();
       renderImportLines(json.lines);
-      applyCurrentMappings();
       table.style.display = '';
     }
   } catch (err) {
@@ -630,7 +714,6 @@ document.getElementById('statement-file').addEventListener('change', async (e) =
 
 document.getElementById('apply-btn').addEventListener('click', async () => {
   document.getElementById('import-panel').style.display = 'none';
-  setAccountFieldsLocked(false);
 
   const lines = [];
   document.querySelectorAll('#import-tbody tr').forEach(tr => {
@@ -655,37 +738,26 @@ document.getElementById('apply-btn').addEventListener('click', async () => {
     });
   });
 
-  const monthVal = (document.querySelector('[name="date"]')?.value || '').trim();
+  const monthVal = currentMonth;
   if (!lines.length || !/^\d{4}-\d{2}$/.test(monthVal)) return;
 
   try {
     if (editingSnapshotId !== null) {
       await fetch('/api/import-snapshots/' + editingSnapshotId, { method: 'DELETE' });
       editingSnapshotId = null;
-      preEditFormValues = null;
     }
     await fetch('/api/import-snapshots', {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify({ month: monthVal, filename: currentImportFilename, lines }),
     });
-    const res = await fetch('/api/import-snapshots?date=' + encodeURIComponent(monthVal));
-    renderImportHistory(await res.json());
+    refreshMonthState(monthVal);
   } catch (_) {}
 });
 
 document.getElementById('import-close').addEventListener('click', () => {
   document.getElementById('import-panel').style.display = 'none';
-  setAccountFieldsLocked(false);
-  if (editingSnapshotId !== null && preEditFormValues) {
-    allActiveAccounts.forEach(a => {
-      const input = document.querySelector(`input[name="${a.key}"]`);
-      if (input && preEditFormValues[a.key] !== undefined) input.value = preEditFormValues[a.key];
-    });
-    recalc();
-    editingSnapshotId = null;
-    preEditFormValues = null;
-  }
+  editingSnapshotId = null;
 });
 
 function renderImportHistory(snapshots) {
@@ -701,9 +773,10 @@ function renderImportHistory(snapshots) {
     const dateStr = dt.toLocaleString('en-US', { month: 'short', day: 'numeric', year: 'numeric', hour: 'numeric', minute: '2-digit' });
     const assignedCount = snap.lines.filter(l => l.account_key && l.account_key !== '__skip__').length;
     const totalCount    = snap.lines.length;
-    const lineLabel     = assignedCount === totalCount
+    let lineLabel     = assignedCount === totalCount
       ? assignedCount + ' line' + (assignedCount === 1 ? '' : 's') + ' assigned'
       : assignedCount + ' of ' + totalCount + ' assigned';
+    if (!snap.linked) lineLabel += ' · legacy import, balances already recorded';
 
     const card = document.createElement('div');
     card.style.borderBottom = '1px solid var(--border)';
@@ -729,17 +802,12 @@ function renderImportHistory(snapshots) {
     toggleBtn.style.cssText = 'background:none;border:1px solid var(--border);color:var(--muted);cursor:pointer;font-size:0.75rem;border-radius:4px;padding:4px 10px;white-space:nowrap';
     toggleBtn.textContent = 'Show';
 
-    const editBtn = document.createElement('button');
-    editBtn.type = 'button';
-    editBtn.style.cssText = 'background:none;border:1px solid var(--accent);color:var(--accent);cursor:pointer;font-size:0.75rem;border-radius:4px;padding:4px 10px;white-space:nowrap';
-    editBtn.textContent = 'Edit';
-
     const deleteBtn = document.createElement('button');
     deleteBtn.type = 'button';
     deleteBtn.style.cssText = 'background:none;border:1px solid #ef4444;color:#ef4444;cursor:pointer;font-size:0.75rem;border-radius:4px;padding:4px 10px;white-space:nowrap';
     deleteBtn.textContent = 'Delete';
     let deleteConfirmTimer = null;
-    deleteBtn.addEventListener('click', () => {
+    deleteBtn.addEventListener('click', async () => {
       if (deleteBtn.dataset.confirming !== 'true') {
         deleteBtn.dataset.confirming = 'true';
         deleteBtn.textContent = 'Confirm?';
@@ -752,39 +820,28 @@ function renderImportHistory(snapshots) {
         return;
       }
       clearTimeout(deleteConfirmTimer);
-      deleteBtn.dataset.confirming = '';
-      deleteBtn.textContent = 'Delete';
-      deleteBtn.style.background = 'none';
-      applySnapshotDelta(snap, -1);
-      pendingDeletions.set(snap.id, snap);
-      syncPendingDeletedIdsField();
-      setPendingUI(true);
+      await fetch('/api/import-snapshots/' + snap.id, { method: 'DELETE' });
+      refreshMonthState(currentMonth);
     });
 
-    const undoBtn = document.createElement('button');
-    undoBtn.type = 'button';
-    undoBtn.style.cssText = 'background:none;border:1px solid var(--border);color:var(--text);cursor:pointer;font-size:0.75rem;border-radius:4px;padding:4px 10px;white-space:nowrap';
-    undoBtn.textContent = 'Undo';
-    undoBtn.addEventListener('click', () => {
-      applySnapshotDelta(snap, 1);
-      pendingDeletions.delete(snap.id);
-      syncPendingDeletedIdsField();
-      setPendingUI(false);
-    });
-
-    function setPendingUI(pending) {
-      card.style.opacity = pending ? '0.5' : '';
-      fname.style.textDecoration = pending ? 'line-through' : '';
-      when.textContent = pending ? 'Pending deletion — removed when you save' : (dateStr + ' · ' + lineLabel);
-      btnGroup.innerHTML = '';
-      if (pending) {
-        btnGroup.appendChild(undoBtn);
-      } else {
-        btnGroup.appendChild(toggleBtn);
-        btnGroup.appendChild(editBtn);
-        btnGroup.appendChild(deleteBtn);
-      }
+    btnGroup.appendChild(toggleBtn);
+    if (snap.linked) {
+      const editBtn = document.createElement('button');
+      editBtn.type = 'button';
+      editBtn.style.cssText = 'background:none;border:1px solid var(--accent);color:var(--accent);cursor:pointer;font-size:0.75rem;border-radius:4px;padding:4px 10px;white-space:nowrap';
+      editBtn.textContent = 'Edit';
+      editBtn.addEventListener('click', () => {
+        editingSnapshotId = snap.id;
+        currentImportFilename = snap.filename || '';
+        renderSavedImportLines(snap.lines);
+        document.getElementById('import-loading').style.display = 'none';
+        document.getElementById('import-error').style.display  = 'none';
+        document.getElementById('import-table').style.display  = '';
+        document.getElementById('import-panel').style.display  = 'block';
+      });
+      btnGroup.appendChild(editBtn);
     }
+    btnGroup.appendChild(deleteBtn);
 
     const tbl = document.createElement('table');
     tbl.style.cssText = 'display:none;width:100%;border-collapse:collapse;font-size:0.8rem';
@@ -817,45 +874,6 @@ function renderImportHistory(snapshots) {
       toggleBtn.textContent = showing ? 'Show' : 'Hide';
     });
 
-    editBtn.addEventListener('click', () => {
-      // Save the full form state so we can restore it if the user cancels
-      preEditFormValues = {};
-      allActiveAccounts.forEach(a => {
-        const input = document.querySelector(`input[name="${a.key}"]`);
-        if (input) preEditFormValues[a.key] = input.value;
-      });
-      editingSnapshotId = snap.id;
-
-      // Undo this snapshot's contribution from the form so re-apply starts clean
-      snap.lines.forEach(line => {
-        if (!line.account_key || line.account_key === '__skip__') return;
-        const input = document.querySelector(`input[name="${line.account_key}"]`);
-        if (!input) return;
-        const current = parseFloat((input.value || '').replace(/[$,]/g, '')) || 0;
-        const undone  = Math.round((current - line.amount) * 100) / 100;
-        input.value   = undone % 1 === 0 ? String(undone) : undone.toFixed(2);
-      });
-      recalc();
-
-      // Capture post-undo form values as the new import baseline
-      saveImportSnapshot();
-
-      // Re-load the filename so a re-apply saves under the same name
-      currentImportFilename = snap.filename || '';
-
-      // Re-populate the import panel with all saved lines and their assignments
-      renderSavedImportLines(snap.lines);
-      applyCurrentMappings();
-
-      // Show the import panel
-      document.getElementById('import-loading').style.display = 'none';
-      document.getElementById('import-error').style.display  = 'none';
-      document.getElementById('import-table').style.display  = '';
-      document.getElementById('import-panel').style.display  = 'block';
-      setAccountFieldsLocked(true);
-    });
-
-    setPendingUI(pendingDeletions.has(snap.id));
     hdr.appendChild(info);
     hdr.appendChild(btnGroup);
     card.appendChild(hdr);
@@ -904,15 +922,6 @@ function renderSavedImportLines(lines) {
     tbody.appendChild(tr);
   });
 }
-
-{% if editing %}
-(async () => {
-  try {
-    const res = await fetch('/api/import-snapshots?date={{ editing.date[:7] }}');
-    renderImportHistory(await res.json());
-  } catch (_) {}
-})();
-{% endif %}
 
 // Track which submit button was clicked to set the hidden action field
 (function () {
