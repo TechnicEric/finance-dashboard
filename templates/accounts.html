@@ -126,8 +126,7 @@
   <td>
     <span class="color-dot" style="background:{{ acct.color }}"></span>
     <span class="label-text">{{ acct.label }}</span>
-    <form method="POST" action="/accounts/{{ acct.key }}/rename"
-          class="rename-form" style="display:none;margin-top:6px">
+    <form class="rename-form" data-key="{{ acct.key }}" style="display:none;margin-top:6px">
       <input type="text" name="label" value="{{ acct.label }}"
              class="rename-input" required autocomplete="off">
       <div style="display:flex;gap:6px;margin-top:6px">
@@ -135,8 +134,7 @@
         <button type="button" class="btn-action btn-cancel">Cancel</button>
       </div>
     </form>
-    <form method="POST" action="/accounts/{{ acct.key }}/retype"
-          class="retype-form" style="display:none;margin-top:6px">
+    <form class="retype-form" data-key="{{ acct.key }}" style="display:none;margin-top:6px">
       <select name="account_type" class="rename-input">
         <option value="asset" {{ 'selected' if acct.account_type == 'asset' else '' }}>Asset</option>
         <option value="liability" {{ 'selected' if acct.account_type == 'liability' else '' }}>Liability (Debt)</option>
@@ -158,11 +156,10 @@
   <td style="white-space:nowrap">
     <button type="button" class="btn-action btn-rename" style="margin-right:6px">Rename</button>
     <button type="button" class="btn-action btn-retype" style="margin-right:6px">Change Type</button>
-    <form method="POST" action="/accounts/{{ acct.key }}/toggle" style="display:inline">
-      <button type="submit" class="btn-action">
-        {{ "Deactivate" if acct.is_active else "Reactivate" }}
-      </button>
-    </form>
+    <button type="button" class="btn-action btn-toggle"
+            data-key="{{ acct.key }}" data-active="{{ 'true' if acct.is_active else 'false' }}">
+      {{ "Deactivate" if acct.is_active else "Reactivate" }}
+    </button>
     <button type="button" class="btn-action btn-delete"
             data-key="{{ acct.key }}"
             data-label="{{ acct.label }}"
@@ -311,7 +308,7 @@
   <p class="hint" style="margin-bottom:20px">
     Adding an account creates a new field in the entry form. Existing months will show no value for the new account until you fill them in.
   </p>
-  <form method="POST" action="/accounts/add">
+  <form method="POST" action="/accounts">
     <div class="form-grid" style="max-width:520px">
       <div class="field">
         <label>Display Name *</label>
@@ -337,13 +334,13 @@
   <p class="hint" style="margin-bottom:16px">
     Download a full backup of everything &mdash; accounts, monthly history, and imported statement lines &mdash; as JSON. This is different from <a href="/export">Export CSV</a>, which only includes monthly snapshot values.
   </p>
-  <a href="/backup/export"><button type="button">Download Full Backup (JSON)</button></a>
+  <a href="/backups"><button type="button">Download Full Backup (JSON)</button></a>
 
   <h3 style="margin-top:28px;font-size:1rem">Restore from Backup</h3>
   <p class="hint" style="color:var(--red);margin-bottom:14px">
     <strong style="color:var(--text)">Warning:</strong> restoring replaces ALL current data (accounts, monthly history, import log) with the contents of the uploaded file. Your current data is automatically copied to <code>data/backups/</code> first, so you can always recover &mdash; but proceed carefully.
   </p>
-  <form method="POST" action="/backup/import" enctype="multipart/form-data">
+  <form method="POST" action="/backups/restore" enctype="multipart/form-data">
     <input type="file" name="backup_file" accept=".json" required>
     <button type="submit" class="btn-danger" style="margin-top:12px">Restore from Backup</button>
   </form>
@@ -355,18 +352,24 @@
     <div class="modal-body">
       <p>You are about to permanently delete <strong id="modal-label"></strong>.</p>
       <p style="margin-top:10px">This account has data in <strong id="modal-months"></strong> month(s). <strong>All of this data will be gone forever and cannot be recovered.</strong></p>
-      <p style="margin-top:10px">Consider <a href="/backup/export" style="color:var(--accent)">downloading a full backup</a> before deleting.</p>
+      <p style="margin-top:10px">Consider <a href="/backups" style="color:var(--accent)">downloading a full backup</a> before deleting.</p>
     </div>
     <div class="modal-actions">
       <button type="button" class="btn-action" id="modal-cancel">Cancel</button>
-      <form method="POST" id="delete-form" style="display:inline">
-        <button type="submit" class="btn-danger">Delete Forever</button>
-      </form>
+      <button type="button" class="btn-danger" id="delete-confirm-btn">Delete Forever</button>
     </div>
   </div>
 </div>
 
 <script>
+function patchAccount(key, body) {
+  return fetch(`/api/accounts/${key}`, {
+    method: 'PATCH',
+    headers: {'Content-Type': 'application/json'},
+    body: JSON.stringify(body),
+  }).then(r => r.json());
+}
+
 // Inline rename toggle
 document.querySelectorAll('.btn-rename').forEach(btn => {
   const row = btn.closest('tr');
@@ -388,6 +391,15 @@ document.querySelectorAll('.btn-rename').forEach(btn => {
     labelText.style.display = '';
     btn.style.display = '';
     retypeBtn.style.display = '';
+  });
+
+  renameForm.addEventListener('submit', e => {
+    e.preventDefault();
+    const label = renameForm.querySelector('input[name="label"]').value;
+    patchAccount(renameForm.dataset.key, {label}).then(d => {
+      if (d.ok) location.reload();
+      else alert(d.error);
+    });
   });
 });
 
@@ -412,21 +424,51 @@ document.querySelectorAll('.btn-retype').forEach(btn => {
     btn.style.display = '';
     renameBtn.style.display = '';
   });
+
+  retypeForm.addEventListener('submit', e => {
+    e.preventDefault();
+    const accountType = retypeForm.querySelector('select[name="account_type"]').value;
+    patchAccount(retypeForm.dataset.key, {account_type: accountType}).then(d => {
+      if (d.ok) location.reload();
+      else alert(d.error);
+    });
+  });
+});
+
+// Activate/deactivate toggle
+document.querySelectorAll('.btn-toggle').forEach(btn => {
+  btn.addEventListener('click', () => {
+    const isActive = btn.dataset.active === 'true';
+    patchAccount(btn.dataset.key, {is_active: !isActive}).then(d => {
+      if (d.ok) location.reload();
+      else alert(d.error);
+    });
+  });
 });
 
 // Delete account modal
 const deleteModal = document.getElementById('delete-modal');
 const modalLabel  = document.getElementById('modal-label');
 const modalMonths = document.getElementById('modal-months');
-const deleteForm  = document.getElementById('delete-form');
+const deleteConfirmBtn = document.getElementById('delete-confirm-btn');
+let pendingDeleteKey = null;
 
 document.querySelectorAll('.btn-delete').forEach(btn => {
   btn.addEventListener('click', () => {
     modalLabel.textContent  = btn.dataset.label;
     modalMonths.textContent = btn.dataset.months;
-    deleteForm.action = `/accounts/${btn.dataset.key}/delete`;
+    pendingDeleteKey = btn.dataset.key;
     deleteModal.classList.add('open');
   });
+});
+
+deleteConfirmBtn.addEventListener('click', () => {
+  fetch(`/api/accounts/${pendingDeleteKey}`, {method: 'DELETE'})
+    .then(r => r.json())
+    .then(d => {
+      if (d.ok) location.reload();
+      else alert(d.error);
+    });
 });
 
 document.getElementById('modal-cancel').addEventListener('click', () => {

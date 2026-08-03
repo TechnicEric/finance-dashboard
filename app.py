@@ -369,9 +369,8 @@ def entry():
     )
 
 
-@app.route("/api/month-data")
-def api_month_data():
-    month = request.args.get("date", "").strip()
+@app.route("/api/months/<month>", methods=["GET"])
+def get_month(month):
     try:
         dt = datetime.strptime(month, "%Y-%m")
     except ValueError:
@@ -384,7 +383,21 @@ def api_month_data():
     return jsonify({"exists": True, "data": dict(row)})
 
 
-@app.route("/parse-statement", methods=["POST"])
+@app.route("/api/months/<month>", methods=["DELETE"])
+def delete_month(month):
+    try:
+        dt = datetime.strptime(month, "%Y-%m")
+    except ValueError:
+        return jsonify({"ok": False, "error": "Invalid month"}), 400
+    date_str = month_end_date(dt)
+    conn = get_db()
+    conn.execute("DELETE FROM monthly_snapshots WHERE date = ?", (date_str,))
+    conn.commit()
+    conn.close()
+    return jsonify({"ok": True})
+
+
+@app.route("/api/statement-previews", methods=["POST"])
 def parse_statement():
     f = request.files.get("statement")
     filename = (f.filename or "").lower() if f else ""
@@ -428,8 +441,8 @@ def parse_statement():
     return jsonify({"lines": lines, "error": None, "warning": warning})
 
 
-@app.route("/save-import-snapshot", methods=["POST"])
-def save_import_snapshot():
+@app.route("/api/import-snapshots", methods=["POST"])
+def create_import_snapshot():
     data = request.get_json(silent=True)
     if not data:
         return jsonify({"ok": False, "error": "Invalid request"}), 400
@@ -548,8 +561,8 @@ def generate_account_key(label, existing_keys):
     return key
 
 
-@app.route("/accounts/add", methods=["POST"])
-def add_account():
+@app.route("/accounts", methods=["POST"])
+def create_account():
     label = request.form.get("label", "").strip()
 
     def render_error(msg):
@@ -588,58 +601,49 @@ def add_account():
     return redirect(url_for("accounts"))
 
 
-@app.route("/accounts/<key>/toggle", methods=["POST"])
-def toggle_account(key):
+@app.route("/api/accounts/<key>", methods=["PATCH"])
+def update_account(key):
+    data = request.get_json(silent=True) or {}
     conn = get_db()
-    conn.execute("UPDATE accounts SET is_active = 1 - is_active WHERE key = ?", (key,))
+
+    if "label" in data:
+        label = (data.get("label") or "").strip()
+        if not label:
+            conn.close()
+            return jsonify({"ok": False, "error": "Display name cannot be empty."}), 400
+        conn.execute("UPDATE accounts SET label = ? WHERE key = ?", (label, key))
+
+    if "account_type" in data:
+        account_type = data.get("account_type")
+        if account_type not in ACCOUNT_TYPES:
+            conn.close()
+            return jsonify({"ok": False, "error": "Invalid account type."}), 400
+        conn.execute("UPDATE accounts SET account_type = ? WHERE key = ?", (account_type, key))
+
+    if "is_active" in data:
+        conn.execute("UPDATE accounts SET is_active = ? WHERE key = ?", (1 if data.get("is_active") else 0, key))
+
     conn.commit()
     conn.close()
-    return redirect(url_for("accounts"))
+    return jsonify({"ok": True})
 
 
-@app.route("/accounts/<key>/delete", methods=["POST"])
+@app.route("/api/accounts/<key>", methods=["DELETE"])
 def delete_account(key):
     if not re.match(r"^[a-z][a-z0-9_]*$", key):
-        return redirect(url_for("accounts"))
+        return jsonify({"ok": False, "error": "Invalid key"}), 400
     conn = get_db()
     acct = conn.execute("SELECT id FROM accounts WHERE key = ?", (key,)).fetchone()
     if not acct:
         conn.close()
-        return redirect(url_for("accounts"))
+        return jsonify({"ok": False, "error": "Not found"}), 404
     conn.execute("DELETE FROM accounts WHERE key = ?", (key,))
     existing_cols = [c[1] for c in conn.execute("PRAGMA table_info(monthly_snapshots)").fetchall()]
     if key in existing_cols:
         conn.execute(f'ALTER TABLE monthly_snapshots DROP COLUMN "{key}"')
     conn.commit()
     conn.close()
-    return redirect(url_for("accounts"))
-
-
-@app.route("/accounts/<key>/rename", methods=["POST"])
-def rename_account(key):
-    label = request.form.get("label", "").strip()
-    if not label:
-        accts = get_all_accounts()
-        return render_template(
-            "accounts.html", accounts=accts, months_data=get_months_data(accts), error="Display name cannot be empty."
-        )
-    conn = get_db()
-    conn.execute("UPDATE accounts SET label = ? WHERE key = ?", (label, key))
-    conn.commit()
-    conn.close()
-    return redirect(url_for("accounts"))
-
-
-@app.route("/accounts/<key>/retype", methods=["POST"])
-def retype_account(key):
-    account_type = request.form.get("account_type", "").strip()
-    if account_type not in ACCOUNT_TYPES:
-        return redirect(url_for("accounts"))
-    conn = get_db()
-    conn.execute("UPDATE accounts SET account_type = ? WHERE key = ?", (account_type, key))
-    conn.commit()
-    conn.close()
-    return redirect(url_for("accounts"))
+    return jsonify({"ok": True})
 
 
 @app.route("/transactions")
@@ -678,20 +682,6 @@ def transactions():
     return render_template("transactions.html", transactions=txns, all_accounts=get_all_accounts())
 
 
-@app.route("/delete-month", methods=["POST"])
-def delete_month():
-    date_str = request.form.get("date", "").strip()
-    try:
-        datetime.strptime(date_str, "%Y-%m-%d")
-    except ValueError:
-        return redirect(url_for("index"))
-    conn = get_db()
-    conn.execute("DELETE FROM monthly_snapshots WHERE date = ?", (date_str,))
-    conn.commit()
-    conn.close()
-    return redirect(url_for("index"))
-
-
 @app.route("/export")
 def export():
     rows = all_snapshots()
@@ -720,8 +710,8 @@ def make_pre_import_backup():
     return dest
 
 
-@app.route("/backup/export")
-def backup_export():
+@app.route("/backups")
+def get_backup():
     conn = get_db()
     payload = dump_database(conn)
     conn.close()
@@ -733,8 +723,8 @@ def backup_export():
     )
 
 
-@app.route("/backup/import", methods=["POST"])
-def backup_import():
+@app.route("/backups/restore", methods=["POST"])
+def restore_backup():
     def render_result(error=None, success=None):
         accts = get_all_accounts()
         return render_template(

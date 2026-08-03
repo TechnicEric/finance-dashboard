@@ -232,9 +232,7 @@
     </div>
   </form>
 
-  <form id="delete-form" method="POST" action="/delete-month" style="display:none">
-    <input type="hidden" name="date" id="delete-date-input" value="{{ editing.date if editing else '' }}">
-  </form>
+  <input type="hidden" id="delete-date-input" value="{{ editing.date if editing else '' }}">
 </div>
 
 <div id="delete-modal" style="display:none;position:fixed;inset:0;background:rgba(0,0,0,0.65);z-index:50;align-items:center;justify-content:center">
@@ -380,7 +378,12 @@ document.querySelector('form').addEventListener('keydown', function (e) {
   deleteBtn.addEventListener('click', () => { deleteModal.style.display = 'flex'; });
   deleteCancel.addEventListener('click', () => { deleteModal.style.display = 'none'; });
   deleteModal.addEventListener('click', (e) => { if (e.target === deleteModal) deleteModal.style.display = 'none'; });
-  deleteConfirm.addEventListener('click', () => { document.getElementById('delete-form').submit(); });
+  deleteConfirm.addEventListener('click', () => {
+    const month = deleteDateInput.value.slice(0, 7);
+    fetch(`/api/months/${encodeURIComponent(month)}`, {method: 'DELETE'})
+      .then(r => r.json())
+      .then(d => { if (d.ok) window.location.href = '/'; });
+  });
 
   {% if not editing %}
   const dateInput = document.getElementById('date-input');
@@ -391,7 +394,7 @@ document.querySelector('form').addEventListener('keydown', function (e) {
     const val = dateInput.value.trim();
     if (!/^\d{4}-\d{2}$/.test(val)) { warning.style.display = 'none'; deleteSection.style.display = 'none'; renderImportHistory([]); return; }
     try {
-      const res  = await fetch('/api/month-data?date=' + encodeURIComponent(val));
+      const res  = await fetch('/api/months/' + encodeURIComponent(val));
       const json = await res.json();
       if (json.exists) {
         warning.style.display = 'block';
@@ -602,7 +605,7 @@ document.getElementById('statement-file').addEventListener('change', async (e) =
   fd.append('statement', file);
 
   try {
-    const resp = await fetch('/parse-statement', { method: 'POST', body: fd });
+    const resp = await fetch('/api/statement-previews', { method: 'POST', body: fd });
     const json = await resp.json();
     loading.style.display = 'none';
     if (json.error) {
@@ -661,7 +664,7 @@ document.getElementById('apply-btn').addEventListener('click', async () => {
       editingSnapshotId = null;
       preEditFormValues = null;
     }
-    await fetch('/save-import-snapshot', {
+    await fetch('/api/import-snapshots', {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify({ month: monthVal, filename: currentImportFilename, lines }),

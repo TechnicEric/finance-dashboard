@@ -86,21 +86,19 @@ A small Flask monolith — no build step, no SPA framework:
 | `GET /projected` | Projected net worth: compound-interest calculator overlaid on historical data |
 | `GET/POST /entry` | Monthly balance entry form |
 | `GET /accounts` | Account list/management page |
-| `POST /accounts/add` | Create an account |
-| `POST /accounts/<key>/toggle` | Activate/deactivate an account |
-| `POST /accounts/<key>/rename` | Rename an account |
-| `POST /accounts/<key>/retype` | Change an account's `account_type` |
-| `POST /accounts/<key>/delete` | Delete an account |
+| `POST /accounts` | Create an account |
+| `PATCH /api/accounts/<key>` | Update an account (`label`, `account_type`, and/or `is_active`) |
+| `DELETE /api/accounts/<key>` | Delete an account |
 | `GET /transactions` | Transaction/import history view |
-| `POST /delete-month` | Delete a month's data |
-| `POST /parse-statement` | Upload and parse a PDF/CSV statement (preview only) |
-| `POST /save-import-snapshot` | Persist a parsed statement, applying it to balances |
+| `GET /api/months/<month>` | JSON data feeding the dashboard charts, for a given `YYYY-MM` |
+| `DELETE /api/months/<month>` | Delete a month's data |
+| `POST /api/statement-previews` | Upload and parse a PDF/CSV statement (preview only) |
 | `GET /api/import-snapshots` | List saved import snapshots |
+| `POST /api/import-snapshots` | Persist a parsed statement, applying it to balances |
 | `DELETE /api/import-snapshots/<id>` | Delete a saved import, reversing its balance effect |
-| `GET /api/month-data` | JSON data feeding the dashboard charts |
 | `GET /export` | CSV export |
-| `GET /backup/export` | Full database export (JSON) |
-| `POST /backup/import` | Restore database from a JSON export |
+| `GET /backups` | Full database export (JSON) |
+| `POST /backups/restore` | Restore database from a JSON export |
 
 ## Data model
 
@@ -186,8 +184,8 @@ through the optional LLM parser. `.gitignore` excludes `data/finances.db`,
 `data/finances.mock.db`, `data/backups/`, and `.env` so they can't be committed by
 accident.
 
-Use `GET /backup/export` to download a full JSON snapshot of your database
-(`SCHEMA_VERSION`-tagged for forward compatibility) and `POST /backup/import` to restore
+Use `GET /backups` to download a full JSON snapshot of your database
+(`SCHEMA_VERSION`-tagged for forward compatibility) and `POST /backups/restore` to restore
 from one. `GET /export` produces a CSV export for use outside the app.
 
 ## Deployment
