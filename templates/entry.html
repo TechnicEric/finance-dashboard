@@ -19,36 +19,6 @@
   </div>
   {% endfor %}
 </div>
-{% if accounts %}
-<div class="add-txn-row">
-  <div class="add-txn-field" style="flex:1;min-width:150px">
-    <label>Account</label>
-    <select class="add-txn-account">
-      {% for acct in accounts %}<option value="{{ acct.key }}">{{ acct.label }}</option>{% endfor %}
-    </select>
-  </div>
-  <div class="add-txn-field" style="width:140px">
-    <label>Type</label>
-    <select class="add-txn-type">
-      <option value="delta">Add/subtract</option>
-      <option value="absolute">Set balance to</option>
-    </select>
-  </div>
-  <div class="add-txn-field" style="width:120px">
-    <label>Amount</label>
-    <input type="text" class="add-txn-amount" placeholder="0">
-  </div>
-  <div class="add-txn-field" style="width:150px">
-    <label>Date <span style="text-transform:none">(optional)</span></label>
-    <input type="date" class="add-txn-date">
-  </div>
-  <div class="add-txn-field" style="flex:1;min-width:150px">
-    <label>Description <span style="text-transform:none">(optional)</span></label>
-    <input type="text" class="add-txn-desc" placeholder="e.g. Cash gift, statement balance">
-  </div>
-  <button type="button" class="add-txn-submit">Add</button>
-</div>
-{% endif %}
 {% endmacro %}
 
 <style>
@@ -191,6 +161,61 @@
              letter-spacing:0.08em;color:var(--muted)">Imported Statements</span>
       </div>
       <div id="import-history-content"></div>
+    </div>
+
+    <div style="border:1px solid var(--border);border-radius:var(--radius);background:var(--bg);
+         padding:16px;margin-bottom:24px">
+      <div style="font-size:0.75rem;font-weight:600;text-transform:uppercase;letter-spacing:0.08em;
+           color:var(--muted);margin-bottom:2px">Add Manual Transaction</div>
+      <p class="hint" style="margin:0 0 14px">
+        For anything not covered by an imported statement — a cash gift, a corrected balance, or an
+        account you just update by hand.
+      </p>
+      <div class="add-txn-row" style="margin-top:0">
+        <div class="add-txn-field" style="flex:1;min-width:160px">
+          <label>Account</label>
+          <select class="add-txn-account">
+            {% if active_assets %}
+            <optgroup label="Assets">
+              {% for acct in active_assets %}<option value="{{ acct.key }}">{{ acct.label }}</option>{% endfor %}
+            </optgroup>
+            {% endif %}
+            {% if active_liabilities %}
+            <optgroup label="Debts">
+              {% for acct in active_liabilities %}<option value="{{ acct.key }}">{{ acct.label }}</option>{% endfor %}
+            </optgroup>
+            {% endif %}
+            {% if active_income %}
+            <optgroup label="Income">
+              {% for acct in active_income %}<option value="{{ acct.key }}">{{ acct.label }}</option>{% endfor %}
+            </optgroup>
+            {% endif %}
+            {% if active_expenses %}
+            <optgroup label="Expenses">
+              {% for acct in active_expenses %}<option value="{{ acct.key }}">{{ acct.label }}</option>{% endfor %}
+            </optgroup>
+            {% endif %}
+            {% if active_miscellaneous %}
+            <optgroup label="Miscellaneous">
+              {% for acct in active_miscellaneous %}<option value="{{ acct.key }}">{{ acct.label }}</option>{% endfor %}
+            </optgroup>
+            {% endif %}
+          </select>
+        </div>
+        <div class="add-txn-field" style="width:130px">
+          <label>Amount <span style="text-transform:none">(+/-)</span></label>
+          <input type="text" class="add-txn-amount" placeholder="0">
+        </div>
+        <div class="add-txn-field" style="width:150px">
+          <label>Date <span style="text-transform:none">(optional)</span></label>
+          <input type="date" class="add-txn-date">
+        </div>
+        <div class="add-txn-field" style="flex:1;min-width:150px">
+          <label>Description <span style="text-transform:none">(optional)</span></label>
+          <input type="text" class="add-txn-desc" placeholder="e.g. Cash gift, statement balance">
+        </div>
+        <button type="button" class="add-txn-submit">Add</button>
+      </div>
     </div>
 
     {% if active_income %}
@@ -469,6 +494,8 @@ async function loadMonthData(month) {
 async function refreshMonthState(month) {
   if (!/^\d{4}-\d{2}$/.test(month)) return;
   currentMonth = month;
+  const txnDateInput = document.querySelector('.add-txn-date');
+  if (txnDateInput) txnDateInput.value = month + '-01';
   const dateInput = document.getElementById('date-input');
   const warning = document.getElementById('existing-month-warning');
   const deleteSection = document.getElementById('delete-section');
@@ -501,7 +528,6 @@ async function refreshMonthState(month) {
 
 document.querySelectorAll('.add-txn-row').forEach(rowEl => {
   const acctSel  = rowEl.querySelector('.add-txn-account');
-  const typeSel  = rowEl.querySelector('.add-txn-type');
   const amtInput = rowEl.querySelector('.add-txn-amount');
   const dateInput = rowEl.querySelector('.add-txn-date');
   const descInput = rowEl.querySelector('.add-txn-desc');
@@ -523,7 +549,7 @@ document.querySelectorAll('.add-txn-row').forEach(rowEl => {
       headers: {'Content-Type': 'application/json'},
       body: JSON.stringify({
         account_key: accountKey,
-        type: typeSel.value,
+        type: 'delta',
         amount: rawAmount,
         description: descInput.value,
         txn_date: dateInput.value,
@@ -533,7 +559,6 @@ document.querySelectorAll('.add-txn-row').forEach(rowEl => {
     if (json.ok) {
       amtInput.value = '';
       descInput.value = '';
-      dateInput.value = '';
       refreshMonthState(currentMonth);
     }
   });
