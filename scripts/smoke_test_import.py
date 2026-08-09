@@ -16,8 +16,8 @@ from dotenv import load_dotenv  # noqa: E402
 
 load_dotenv()
 
-import llm_parser  # noqa: E402
-from pdf_parser import extract_statement_lines  # noqa: E402
+from parsers import llm_parser  # noqa: E402
+from parsers.pdf_parser import extract_statement_lines  # noqa: E402
 
 
 def main():

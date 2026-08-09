@@ -16,7 +16,7 @@ pip install -r requirements.txt
 python app.py
 ```
 
-Dev server runs at `http://localhost:5001` (`app.py:1164`).
+Dev server runs at `http://localhost:5001` (`app.py`, bottom of file).
 
 Lint/format with Ruff (config in `pyproject.toml`): `ruff check .` (`--fix` to
 autofix) and `ruff format .`. Run `pre-commit install` once to have both run
@@ -27,15 +27,25 @@ route(s) directly.
 
 ## Architecture at a glance
 
-- `app.py` — every Flask route lives here (see README's route table). No blueprints,
-  no separate router modules.
+- `app.py` — app factory only: creates the Flask app, registers the blueprints from
+  `routes/`, calls `db.init_db()`, and runs the dev server. No route handlers live
+  here.
+- `routes/` — one blueprint module per domain (see README's route table for the full
+  list): `dashboard.py` (`/`, `/projected`), `entry.py` (`/entry`), `accounts.py`
+  (`/accounts` + `/api/accounts/*`), `transactions.py` (`/transactions` +
+  `/api/months/*` + `/api/transactions/*`), `imports.py` (`/api/statement-previews` +
+  `/api/import-snapshots/*`), `backups.py` (`/export`, `/backups*`).
+- `db.py` — `DB_PATH`, `get_db()`/`init_db()`, and the cross-domain query helpers
+  (`get_all_accounts`, `all_snapshots`, `month_end_date`, etc.) that multiple
+  blueprints depend on. Not to be confused with `db_backup.py` below — `db.py` is
+  runtime plumbing, `db_backup.py` is schema/backup format.
 - `db_backup.py` — single source of truth for the SQLite schema (DDL) and the JSON
-  backup/restore envelope shape. `app.py::init_db()` and
+  backup/restore envelope shape. `db.py::init_db()` and
   `scripts/generate_mock_data.py` both import from here rather than redefining schema.
-- `pdf_parser.py` / `csv_parser.py` / `llm_parser.py` — statement parsing, one file per
-  input format. `llm_parser.py` calls the Anthropic API (`claude-haiku-4-5`) and
-  redacts PII/account numbers before sending; falls back to heuristic parsing if
-  `ANTHROPIC_API_KEY` isn't set.
+- `parsers/` — statement parsing, one module per input format: `pdf_parser.py`,
+  `csv_parser.py`, `llm_parser.py`. `llm_parser.py` calls the Anthropic API
+  (`claude-haiku-4-5`) and redacts PII/account numbers before sending; falls back to
+  heuristic parsing if `ANTHROPIC_API_KEY` isn't set.
 - `templates/*.html` — server-rendered Jinja2, enhanced with plain `fetch()`/vanilla JS
   and Plotly. No React/Vue/build tooling — don't introduce any.
 
@@ -82,20 +92,27 @@ conversation and code.
   should never write to the database. Only `POST /api/import-snapshots` (which inserts
   transactions) or deleting/editing one (which removes/replaces them, then recomputes)
   should mutate balances.
+- Routes are grouped by domain into blueprints under `routes/`, not left in `app.py` or
+  split some other way (e.g. by HTTP verb or page-vs-API) — put a new route in the
+  existing blueprint whose domain it matches, or add a new blueprint module + register
+  it in `app.py` if it's a genuinely new domain. `url_for()` calls need the
+  blueprint-qualified endpoint name (e.g. `url_for("accounts.accounts")`, not
+  `url_for("accounts")`).
 
 ## Where to look for X
 
-- Add/change a route → `app.py`
+- Add/change a route → the matching file in `routes/` (see *Architecture at a
+  glance*); register new blueprints in `app.py`
+- Add/change a DB helper shared across routes → `db.py`
 - Change the DB schema or backup format → `db_backup.py`
-- Change how a bank statement format is parsed → `pdf_parser.py` / `csv_parser.py` /
-  `llm_parser.py`
-- Change dashboard charts → `templates/index.html` (Plotly calls) + `/api/month-data`
-  in `app.py`
+- Change how a bank statement format is parsed → `parsers/pdf_parser.py` /
+  `parsers/csv_parser.py` / `parsers/llm_parser.py`
+- Change dashboard charts → `templates/index.html` (Plotly calls) + `routes/dashboard.py`
 - Change the net worth projection calculator → `templates/projected.html`. All
   projection math (compounding, historical CAGR, goal search, optimistic/pessimistic
   bands) and assumption persistence (`localStorage`, not the DB) live client-side in
-  that template's inline `<script>`; the `/projected` route in `app.py` only supplies
-  the historical `chart_data`.
+  that template's inline `<script>`; the `/projected` route in `routes/dashboard.py`
+  only supplies the historical `chart_data`.
 - Generate test/demo data → `scripts/generate_mock_data.py`
 - Change how account balances are derived/cached → `balances.py`
   (`recompute_account_balances`/`recompute_net_worth`), not `app.py`
