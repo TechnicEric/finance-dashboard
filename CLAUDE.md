@@ -42,10 +42,10 @@ route(s) directly.
 - `db_backup.py` — single source of truth for the SQLite schema (DDL) and the JSON
   backup/restore envelope shape. `db.py::init_db()` and
   `scripts/generate_mock_data.py` both import from here rather than redefining schema.
-- `pdf_parser.py` / `csv_parser.py` / `llm_parser.py` — statement parsing, one file per
-  input format. `llm_parser.py` calls the Anthropic API (`claude-haiku-4-5`) and
-  redacts PII/account numbers before sending; falls back to heuristic parsing if
-  `ANTHROPIC_API_KEY` isn't set.
+- `parsers/` — statement parsing, one module per input format: `pdf_parser.py`,
+  `csv_parser.py`, `llm_parser.py`. `llm_parser.py` calls the Anthropic API
+  (`claude-haiku-4-5`) and redacts PII/account numbers before sending; falls back to
+  heuristic parsing if `ANTHROPIC_API_KEY` isn't set.
 - `templates/*.html` — server-rendered Jinja2, enhanced with plain `fetch()`/vanilla JS
   and Plotly. No React/Vue/build tooling — don't introduce any.
 
@@ -105,8 +105,8 @@ conversation and code.
   glance*); register new blueprints in `app.py`
 - Add/change a DB helper shared across routes → `db.py`
 - Change the DB schema or backup format → `db_backup.py`
-- Change how a bank statement format is parsed → `pdf_parser.py` / `csv_parser.py` /
-  `llm_parser.py`
+- Change how a bank statement format is parsed → `parsers/pdf_parser.py` /
+  `parsers/csv_parser.py` / `parsers/llm_parser.py`
 - Change dashboard charts → `templates/index.html` (Plotly calls) + `routes/dashboard.py`
 - Change the net worth projection calculator → `templates/projected.html`. All
   projection math (compounding, historical CAGR, goal search, optimistic/pessimistic

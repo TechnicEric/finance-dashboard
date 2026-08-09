@@ -53,8 +53,9 @@ personal sandbox per visitor rather than one shared public URL.)
   silently corrupt an unrelated manual adjustment.
 - **Statement import** — upload a bank statement (PDF or CSV) and have it parsed into
   transaction lines:
-  - Heuristic/regex parsing works out of the box (`pdf_parser.py`, `csv_parser.py`).
-  - Optional LLM-assisted parsing (`llm_parser.py`, via the Anthropic API) improves
+  - Heuristic/regex parsing works out of the box (`parsers/pdf_parser.py`,
+    `parsers/csv_parser.py`).
+  - Optional LLM-assisted parsing (`parsers/llm_parser.py`, via the Anthropic API) improves
     extraction accuracy on messier PDFs. Account numbers and other PII are redacted
     before anything is sent to the API. This is entirely optional — parsing falls back
     to heuristics if no API key is configured.
@@ -79,9 +80,9 @@ A small Flask monolith — no build step, no SPA framework:
   `sqlite3` module directly — no ORM, no migration framework. `db.py` holds connection
   setup and query helpers shared across blueprints; schema and backup/restore logic
   live in `db_backup.py` (see [Data model](#data-model)).
-- **Statement parsing**: `pdf_parser.py` (heuristic PDF text extraction), `csv_parser.py`
-  (bank CSV column-alias detection), `llm_parser.py` (optional Claude-powered
-  extraction).
+- **Statement parsing**: `parsers/pdf_parser.py` (heuristic PDF text extraction),
+  `parsers/csv_parser.py` (bank CSV column-alias detection), `parsers/llm_parser.py`
+  (optional Claude-powered extraction).
 - **Production serving**: Gunicorn (see `DEPLOYMENT.md`, kept local/untracked since it
   documents this specific deployment).
 
@@ -203,9 +204,10 @@ routes/
   imports.py                  /api/statement-previews, /api/import-snapshots*
   backups.py                   /export, /backups, /backups/restore
 db_backup.py             Schema DDL + JSON export/import/validate/restore logic
-pdf_parser.py             Heuristic PDF statement parsing
-csv_parser.py             CSV statement parsing (bank column-alias detection)
-llm_parser.py             Optional Claude-assisted statement parsing
+parsers/
+  pdf_parser.py           Heuristic PDF statement parsing
+  csv_parser.py           CSV statement parsing (bank column-alias detection)
+  llm_parser.py           Optional Claude-assisted statement parsing
 templates/                Jinja2 templates (base.html, index.html, projected.html, entry.html, accounts.html, transactions.html)
 static/                   Static assets (charts are loaded via CDN, so this is mostly empty)
 scripts/
