@@ -83,8 +83,8 @@ A small Flask monolith — no build step, no SPA framework:
 - **Statement parsing**: `parsers/pdf_parser.py` (heuristic PDF text extraction),
   `parsers/csv_parser.py` (bank CSV column-alias detection), `parsers/llm_parser.py`
   (optional Claude-powered extraction).
-- **Production serving**: Gunicorn (see `DEPLOYMENT.md`, kept local/untracked since it
-  documents this specific deployment).
+- **Production serving**: Gunicorn (see `deploy/DEPLOYMENT.md`, kept local/untracked
+  since it documents this specific deployment).
 
 ### Routes
 
@@ -214,8 +214,10 @@ scripts/
   generate_mock_data.py   Generates a reproducible fake dataset
   smoke_test_import.py    Manual heuristic-vs-LLM parsing comparison script
 data/                     SQLite database + backups (gitignored — real financial data)
-gunicorn.conf.py          Production WSGI server config
-deploy.sh                 Deployment script (see DEPLOYMENT.md)
+deploy/
+  gunicorn.conf.py        Production WSGI server config
+  deploy.sh               Deployment script
+  DEPLOYMENT.md           Local-only deployment notes (gitignored)
 ```
 
 ## Backup & data safety
@@ -231,9 +233,9 @@ from one. `GET /export` produces a CSV export for use outside the app.
 
 ## Deployment
 
-Production deployment (Gunicorn + systemd) is documented in `DEPLOYMENT.md`, which is
-gitignored since it describes this installation's specific host setup rather than
-general project information.
+Production deployment (Gunicorn + systemd) is documented in `deploy/DEPLOYMENT.md`,
+which is gitignored since it describes this installation's specific host setup rather
+than general project information.
 
 ## Testing
 
