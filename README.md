@@ -71,12 +71,14 @@ personal sandbox per visitor rather than one shared public URL.)
 
 A small Flask monolith — no build step, no SPA framework:
 
-- **Backend**: Flask 3, all routes in `app.py`. Server-rendered Jinja2 templates
+- **Backend**: Flask 3, routes grouped by domain into blueprints under `routes/`
+  (`app.py` just creates the app and registers them). Server-rendered Jinja2 templates
   (`templates/*.html`) with vanilla JS and Plotly.js (loaded via CDN) for charts —
   no React/Vue/webpack.
 - **Database**: SQLite (`data/finances.db`), accessed via the standard library's
-  `sqlite3` module directly — no ORM, no migration framework. Schema and backup/restore
-  logic live in `db_backup.py` (see [Data model](#data-model)).
+  `sqlite3` module directly — no ORM, no migration framework. `db.py` holds connection
+  setup and query helpers shared across blueprints; schema and backup/restore logic
+  live in `db_backup.py` (see [Data model](#data-model)).
 - **Statement parsing**: `pdf_parser.py` (heuristic PDF text extraction), `csv_parser.py`
   (bank CSV column-alias detection), `llm_parser.py` (optional Claude-powered
   extraction).
@@ -191,7 +193,15 @@ or generate a dataset and restore it through the app's Backup → Restore UI.
 ## Project structure
 
 ```
-app.py                  Flask app: all routes, request handling, formula evaluation
+app.py                  Flask app factory: creates the app, registers routes/ blueprints, runs the dev server
+db.py                    DB connection setup + query helpers shared across blueprints
+routes/
+  dashboard.py            GET /, GET /projected
+  entry.py                 GET/POST /entry
+  accounts.py               GET/POST /accounts, /api/accounts/<key>
+  transactions.py            GET /transactions, /api/months/*, /api/transactions/<id>
+  imports.py                  /api/statement-previews, /api/import-snapshots*
+  backups.py                   /export, /backups, /backups/restore
 db_backup.py             Schema DDL + JSON export/import/validate/restore logic
 pdf_parser.py             Heuristic PDF statement parsing
 csv_parser.py             CSV statement parsing (bank column-alias detection)
