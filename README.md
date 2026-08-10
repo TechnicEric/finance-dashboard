@@ -209,15 +209,23 @@ parsers/
   csv_parser.py           CSV statement parsing (bank column-alias detection)
   llm_parser.py           Optional Claude-assisted statement parsing
 templates/                Jinja2 templates (base.html, index.html, projected.html, entry.html, accounts.html, transactions.html)
-static/                   Static assets (charts are loaded via CDN, so this is mostly empty)
+static/
+  js/projection-math.js    Pure net-worth projection math used by templates/projected.html
+  js/projection-math.test.js  Vitest unit tests for the above
 scripts/
   generate_mock_data.py   Generates a reproducible fake dataset
   smoke_test_import.py    Manual heuristic-vs-LLM parsing comparison script
+tests/
+  conftest.py             Shared pytest fixtures (isolated temp-file SQLite DB per test)
+  unit/                   Pure-function tests (parsers, validators, key generation)
+  integration/            Flask route tests, balances recompute, backup round-trip, parsers
 data/                     SQLite database + backups (gitignored — real financial data)
 deploy/
   gunicorn.conf.py        Production WSGI server config
   deploy.sh               Deployment script
   DEPLOYMENT.md           Local-only deployment notes (gitignored)
+.github/workflows/ci.yml Runs pytest+ruff and vitest on every push/PR
+package.json              Vitest dev dependency + `npm test` script
 ```
 
 ## Backup & data safety
@@ -239,8 +247,47 @@ than general project information.
 
 ## Testing
 
-There is no automated test suite yet. `scripts/smoke_test_import.py` is a manual script
-for comparing heuristic vs. LLM-assisted statement parsing output against a sample file.
+Two automated test suites, both run in CI (`.github/workflows/ci.yml`) on every push
+and pull request:
+
+- **Python** ([pytest](https://docs.pytest.org/)), covering the backend:
+  ```bash
+  pip install -r requirements-dev.txt
+  pytest
+  ```
+  - `tests/unit/` — pure functions: amount/formula parsing (`balances.py`), date
+    helpers (`db.py`), backup payload validation (`db_backup.validate_payload`),
+    account key generation, and the CSV/PDF/LLM statement parsers' helper functions.
+  - `tests/integration/` — `balances.recompute_account_balances`/`recompute_net_worth`
+    against a real in-memory schema (carry-forward vs. flow-account semantics,
+    rounding, transaction ordering, incremental vs. full replay); a full
+    `dump_database`/`restore_database` round-trip; every Flask route via
+    `app.test_client()` (including a regression test asserting statement preview
+    truly never writes to the database, and that deleting an import recomputes from
+    scratch rather than subtracting); and the CSV/PDF/LLM parsers exercised end to
+    end with fake files/fake `pdfplumber`/fake Anthropic client — no real network
+    calls are ever made.
+  - `tests/conftest.py` forces `FINANCE_DB_PATH` to a throwaway temp file *before*
+    `app`/`db` are imported, and hands each test its own isolated SQLite database via
+    `create_app(db_path=...)`. Running the suite can never read or write your real
+    `data/finances.db`.
+- **JavaScript** ([Vitest](https://vitest.dev/)), covering the one template with real
+  client-side computation:
+  ```bash
+  npm install
+  npm test
+  ```
+  `static/js/projection-math.js` holds the pure net-worth projection math
+  (compounding, historical CAGR, goal search, optimistic/pessimistic bands) used by
+  `templates/projected.html`; `static/js/projection-math.test.js` unit tests it
+  directly. This is the only JS in the app with build/test tooling — the rest of the
+  templates are DOM/`fetch()` orchestration covered instead by the Python route tests.
+
+`scripts/smoke_test_import.py` remains a manual script for comparing heuristic vs.
+LLM-assisted statement parsing output against a real statement file — it's not part
+of either automated suite.
+
+Pre-commit (below) only lints/formats; it does not run either test suite.
 
 ## Linting & formatting
 

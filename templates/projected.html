@@ -81,7 +81,18 @@
   <div id="horizon-filters" style="display:flex;gap:6px;justify-content:center;margin-top:12px"></div>
 </div>
 
+<script src="{{ url_for('static', filename='js/projection-math.js') }}"></script>
 <script>
+const {
+  annualToMonthlyPct,
+  monthlyToAnnualPct,
+  bandMonthlyRates,
+  computeHistoricalRate,
+  computeProjection,
+  findGoalCrossing,
+  formatDuration,
+} = ProjectionMath;
+
 const chartData = {{ chart_data | safe }};
 
 function fmt(n) {
@@ -138,52 +149,6 @@ document.getElementById('stat-current-date').textContent = hasHistory ? `as of $
 const HORIZON_ORDER = ['5Y', '10Y', '20Y', '30Y'];
 const HORIZONS = { '5Y': 5, '10Y': 10, '20Y': 20, '30Y': 30 };
 let currentHorizon = '10Y';
-
-// ── Annual ⟷ monthly rate conversion (true compounding, not nominal/12) ────────
-function annualToMonthlyPct(a) { return (Math.pow(1 + (a || 0) / 100, 1 / 12) - 1) * 100; }
-function monthlyToAnnualPct(m) { return (Math.pow(1 + (m || 0) / 100, 12) - 1) * 100; }
-
-// ── Optimistic/pessimistic monthly rates, ± some annual percentage points ──────
-function bandMonthlyRates(annualRatePct, varianceRatePts) {
-  const v = Math.max(varianceRatePts || 0, 0);
-  const optimisticAnnual = annualRatePct + v;
-  const pessimisticAnnual = Math.max(annualRatePct - v, -99.9); // avoid fractional power of <= -100%
-  return {
-    optimisticMonthly: annualToMonthlyPct(optimisticAnnual),
-    pessimisticMonthly: annualToMonthlyPct(pessimisticAnnual),
-  };
-}
-
-// ── Default rate from the user's own historical CAGR, if available ────────────
-function computeHistoricalRate() {
-  if (!hasHistory || chartData.net_worths.length < 2) return null;
-  const startVal = chartData.net_worths[0];
-  const endVal = chartData.net_worths[chartData.net_worths.length - 1];
-  if (startVal <= 0 || endVal <= 0) return null;
-  const [y0, m0] = chartData.dates[0].split('-').map(Number);
-  const [y1, m1] = chartData.dates[chartData.dates.length - 1].split('-').map(Number);
-  const months = (y1 - y0) * 12 + (m1 - m0);
-  if (months <= 0) return null;
-  const monthlyPct = (Math.pow(endVal / startVal, 1 / months) - 1) * 100;
-  return { monthlyPct, months };
-}
-
-// ── Compound projection (month-by-month, iterative) ────────────────────────────
-function computeProjection(monthlyRatePct, monthlyContribution, years, startVal, startDate) {
-  const monthlyRate = (monthlyRatePct || 0) / 100;
-  let value = startVal;
-  let [y, m] = startDate.split('-').map(Number);
-  const labels = [startDate];
-  const values = [value];
-  for (let i = 0; i < years * 12; i++) {
-    value = value * (1 + monthlyRate) + (monthlyContribution || 0);
-    m += 1;
-    if (m > 12) { m = 1; y += 1; }
-    labels.push(`${y}-${String(m).padStart(2, '0')}`);
-    values.push(value);
-  }
-  return { labels, values };
-}
 
 // ── Chart ───────────────────────────────────────────────────────────────────
 Plotly.newPlot('projection-chart', [
@@ -247,31 +212,6 @@ Plotly.newPlot('projection-chart', [
   font: { family: '-apple-system, sans-serif' },
   shapes: [],
 }, { responsive: true, displayModeBar: false });
-
-// ── Goal net worth: find when the projection crosses a target value ────────────
-const GOAL_SEARCH_CAP_MONTHS = 1200; // 100 years — beyond this we call it unreachable
-
-function findGoalCrossing(monthlyRatePct, monthlyContribution, startVal, startDate, goal) {
-  if (startVal >= goal) return { months: 0, label: startDate };
-  const monthlyRate = (monthlyRatePct || 0) / 100;
-  let value = startVal;
-  let [y, m] = startDate.split('-').map(Number);
-  for (let i = 1; i <= GOAL_SEARCH_CAP_MONTHS; i++) {
-    value = value * (1 + monthlyRate) + (monthlyContribution || 0);
-    m += 1;
-    if (m > 12) { m = 1; y += 1; }
-    if (value >= goal) return { months: i, label: `${y}-${String(m).padStart(2, '0')}` };
-  }
-  return null;
-}
-
-function formatDuration(months) {
-  const y = Math.floor(months / 12);
-  const m = months % 12;
-  if (y === 0) return `${m} mo`;
-  if (m === 0) return `${y} yr`;
-  return `${y} yr ${m} mo`;
-}
 
 // ── Recompute + redraw on input/horizon change ─────────────────────────────────
 function recompute() {
@@ -364,7 +304,7 @@ document.getElementById('goal-input').addEventListener('input', recompute);
 document.getElementById('variance-input').addEventListener('input', recompute);
 
 // ── Seed both rate fields from the user's historical return, if we have one ───
-const historicalRate = computeHistoricalRate();
+const historicalRate = computeHistoricalRate(chartData.dates, chartData.net_worths);
 const defaultMonthlyRate = historicalRate ? historicalRate.monthlyPct : annualToMonthlyPct(7);
 const defaultAnnualRate = monthlyToAnnualPct(defaultMonthlyRate);
 

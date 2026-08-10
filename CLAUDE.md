@@ -20,10 +20,20 @@ Dev server runs at `http://localhost:5001` (`app.py`, bottom of file).
 
 Lint/format with Ruff (config in `pyproject.toml`): `ruff check .` (`--fix` to
 autofix) and `ruff format .`. Run `pre-commit install` once to have both run
-automatically on `git commit`. There is still no automated test suite —
-`scripts/smoke_test_import.py` is a manual comparison script, not a test — don't
-treat it as one. Verify changes by running the app and exercising the relevant
-route(s) directly.
+automatically on `git commit` — pre-commit only lints/formats, it does not run
+the test suite.
+
+Automated tests: `pip install -r requirements-dev.txt && pytest` runs the Python
+suite (`tests/unit/` pure functions, `tests/integration/` Flask routes/balances
+recompute/parsers/backup round-trip); `npm install && npm test` runs the Vitest
+suite for `static/js/projection-math.js`. Both run in CI
+(`.github/workflows/ci.yml`) on every push/PR. `tests/conftest.py` forces
+`FINANCE_DB_PATH` to a throwaway temp file before `app`/`db` are ever imported
+and gives each test its own isolated SQLite DB via `create_app(db_path=...)`, so
+running the suite can never read or write your real `data/finances.db`.
+`scripts/smoke_test_import.py` is still a manual comparison script, not part of
+this suite — don't treat it as one. When changing behavior, add/update a test
+alongside running the app and exercising the relevant route(s) directly.
 
 ## Architecture at a glance
 
@@ -108,13 +118,20 @@ conversation and code.
 - Change how a bank statement format is parsed → `parsers/pdf_parser.py` /
   `parsers/csv_parser.py` / `parsers/llm_parser.py`
 - Change dashboard charts → `templates/index.html` (Plotly calls) + `routes/dashboard.py`
-- Change the net worth projection calculator → `templates/projected.html`. All
-  projection math (compounding, historical CAGR, goal search, optimistic/pessimistic
-  bands) and assumption persistence (`localStorage`, not the DB) live client-side in
-  that template's inline `<script>`; the `/projected` route in `routes/dashboard.py`
-  only supplies the historical `chart_data`.
+- Change the net worth projection calculator → the pure math (compounding, historical
+  CAGR, goal search, optimistic/pessimistic bands) lives in
+  `static/js/projection-math.js` (unit tested by `static/js/projection-math.test.js`
+  via Vitest — see `package.json`), exposed as `window.ProjectionMath` for the plain
+  `<script>` in `templates/projected.html` that still holds the DOM wiring and
+  `localStorage` assumption persistence. The `/projected` route in
+  `routes/dashboard.py` only supplies the historical `chart_data`.
 - Generate test/demo data → `scripts/generate_mock_data.py`
 - Change how account balances are derived/cached → `balances.py`
   (`recompute_account_balances`/`recompute_net_worth`), not `app.py`
 - One-time conversion of a pre-transaction-model database →
   `scripts/migrate_to_transactions.py`
+- Add/change automated tests → `tests/unit/` (pure functions) or
+  `tests/integration/` (Flask routes, balances recompute, db backup round-trip,
+  parsers) for Python; `static/js/*.test.js` for the projection-math Vitest suite.
+  Shared pytest fixtures (`app`, `client`, `db_conn`, `memory_conn`, `seed_account`,
+  `seed_month`, `add_txn`) live in `tests/conftest.py`.

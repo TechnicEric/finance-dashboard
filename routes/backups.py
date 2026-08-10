@@ -9,7 +9,8 @@ from datetime import datetime
 
 from flask import Blueprint, Response, render_template, request
 
-from db import DB_PATH, all_snapshots, get_all_accounts, get_db, get_months_data
+import db
+from db import all_snapshots, get_all_accounts, get_db, get_months_data
 from db_backup import dump_database, restore_database, validate_payload
 
 backups_bp = Blueprint("backups", __name__)
@@ -43,13 +44,13 @@ def make_pre_import_backup():
         The backup file's Path, or None if there's no existing/non-empty
         database file to protect.
     """
-    if not DB_PATH.exists() or DB_PATH.stat().st_size == 0:
+    if not db.DB_PATH.exists() or db.DB_PATH.stat().st_size == 0:
         return None
-    backup_dir = DB_PATH.parent / "backups"
+    backup_dir = db.DB_PATH.parent / "backups"
     backup_dir.mkdir(parents=True, exist_ok=True)
     ts = datetime.now().strftime("%Y%m%d-%H%M%S")
-    dest = backup_dir / f"{DB_PATH.stem}-pre-import-{ts}{DB_PATH.suffix}"
-    shutil.copy2(DB_PATH, dest)
+    dest = backup_dir / f"{db.DB_PATH.stem}-pre-import-{ts}{db.DB_PATH.suffix}"
+    shutil.copy2(db.DB_PATH, dest)
     return dest
 
 
@@ -104,7 +105,7 @@ def restore_backup():
         return render_result(error=f"Invalid backup file: {err}")
 
     backup_path = make_pre_import_backup()
-    conn = sqlite3.connect(DB_PATH, isolation_level=None)
+    conn = sqlite3.connect(db.DB_PATH, isolation_level=None)
     conn.row_factory = sqlite3.Row
     try:
         restore_database(conn, payload)

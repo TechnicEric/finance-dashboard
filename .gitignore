@@ -15,6 +15,12 @@ env/
 # Ruff
 .ruff_cache/
 
+# pytest
+.pytest_cache/
+
+# Node (JS unit tests only - no frontend build step)
+node_modules/
+
 # Personal financial data — do not commit
 data/finances.db
 data/finances.mock.db

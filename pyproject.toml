@@ -10,6 +10,8 @@ ignore = ["E501", "D100", "D104"]  # ruff format owns line width; a few long str
 
 [tool.ruff.lint.per-file-ignores]
 "scripts/smoke_test_import.py" = ["E402"]  # sys.path.insert must precede local imports
+"tests/**" = ["D"]  # test function/fixture names are the documentation
+"tests/conftest.py" = ["E402"]  # FINANCE_DB_PATH must be set before importing app/db
 
 [tool.ruff.lint.isort]
 combine-as-imports = true
@@ -19,3 +21,7 @@ convention = "google"
 
 [tool.ruff.format]
 quote-style = "double"
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]
+pythonpath = ["."]
