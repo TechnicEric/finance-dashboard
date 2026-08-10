@@ -271,6 +271,11 @@ and pull request:
     `app`/`db` are imported, and hands each test its own isolated SQLite database via
     `create_app(db_path=...)`. Running the suite can never read or write your real
     `data/finances.db`.
+  - Coverage ([pytest-cov](https://pytest-cov.readthedocs.io/), config in
+    `pyproject.toml`'s `[tool.coverage.*]`): `pytest --cov --cov-report=term-missing`.
+    Scoped to the app's own modules (`tests/`, `scripts/`, `deploy/`, `static/`,
+    `venv/` are excluded). In CI, the report is posted to the workflow run's job
+    summary rather than just the raw log.
 - **JavaScript** ([Vitest](https://vitest.dev/)), covering the one template with real
   client-side computation:
   ```bash

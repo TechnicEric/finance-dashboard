@@ -35,6 +35,12 @@ running the suite can never read or write your real `data/finances.db`.
 this suite — don't treat it as one. When changing behavior, add/update a test
 alongside running the app and exercising the relevant route(s) directly.
 
+Coverage: `pytest --cov --cov-report=term-missing` (config in `pyproject.toml`'s
+`[tool.coverage.*]`, scoped to the app's own modules — `tests/`, `scripts/`,
+`deploy/`, `static/`, `venv/` excluded). CI posts the report to the workflow
+run's job summary. Python only for now — the JS suite is one small, easily
+eyeballed file.
+
 ## Architecture at a glance
 
 - `app.py` — app factory only: creates the Flask app, registers the blueprints from

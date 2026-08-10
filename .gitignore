@@ -18,6 +18,10 @@ env/
 # pytest
 .pytest_cache/
 
+# coverage.py
+.coverage
+htmlcov/
+
 # Node (JS unit tests only - no frontend build step)
 node_modules/
 
