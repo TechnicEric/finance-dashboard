@@ -44,11 +44,11 @@ def init_db():
 
     Runs once at import time: creates the `accounts`, `monthly_snapshots`,
     `import_snapshots`, and `account_transactions` tables; seeds default
-    accounts on first run; adds the `account_type` column for DBs created
-    before it existed; and rounds any pre-existing balances to the nearest
-    cent. Does not migrate pre-existing raw balances into
-    `account_transactions` - run `scripts/migrate_to_transactions.py` once
-    for that.
+    accounts (and their monthly_snapshots columns) on first run; adds the
+    `account_type` column for DBs created before it existed; and rounds any
+    pre-existing balances to the nearest cent. Does not migrate pre-existing
+    raw balances into `account_transactions` - run
+    `scripts/migrate_to_transactions.py` once for that.
     """
     conn = get_db()
     conn.execute(ACCOUNTS_SCHEMA_SQL)
@@ -60,6 +60,7 @@ def init_db():
                 "INSERT INTO accounts (key, label, is_active, sort_order, color) VALUES (?, ?, 1, ?, ?)",
                 (key, SEED_LABELS[key], i, SEED_COLORS[key]),
             )
+            conn.execute(f'ALTER TABLE monthly_snapshots ADD COLUMN "{key}" REAL')
     conn.commit()
     # Migrate existing DBs that predate the account_type column
     cols = [c[1] for c in conn.execute("PRAGMA table_info(accounts)").fetchall()]
