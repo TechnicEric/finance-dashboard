@@ -147,6 +147,8 @@
                    text-transform:uppercase;letter-spacing:0.07em;color:var(--muted);white-space:nowrap">Amount</th>
               <th style="padding:10px 16px;font-size:0.72rem;font-weight:600;
                    text-transform:uppercase;letter-spacing:0.07em;color:var(--muted)">Assign To</th>
+              <th style="padding:10px 16px;font-size:0.72rem;font-weight:600;
+                   text-transform:uppercase;letter-spacing:0.07em;color:var(--muted);white-space:nowrap">As</th>
             </tr>
           </thead>
           <tbody id="import-tbody"></tbody>
@@ -200,6 +202,13 @@
               {% for acct in active_miscellaneous %}<option value="{{ acct.key }}">{{ acct.label }}</option>{% endfor %}
             </optgroup>
             {% endif %}
+          </select>
+        </div>
+        <div class="add-txn-field" style="width:150px">
+          <label>Type</label>
+          <select class="add-txn-type">
+            <option value="delta">Add/subtract</option>
+            <option value="absolute">Set balance to</option>
           </select>
         </div>
         <div class="add-txn-field" style="width:130px">
@@ -528,6 +537,7 @@ async function refreshMonthState(month) {
 
 document.querySelectorAll('.add-txn-row').forEach(rowEl => {
   const acctSel  = rowEl.querySelector('.add-txn-account');
+  const typeSel  = rowEl.querySelector('.add-txn-type');
   const amtInput = rowEl.querySelector('.add-txn-amount');
   const dateInput = rowEl.querySelector('.add-txn-date');
   const descInput = rowEl.querySelector('.add-txn-desc');
@@ -549,7 +559,7 @@ document.querySelectorAll('.add-txn-row').forEach(rowEl => {
       headers: {'Content-Type': 'application/json'},
       body: JSON.stringify({
         account_key: accountKey,
-        type: 'delta',
+        type: typeSel && typeSel.value === 'absolute' ? 'absolute' : 'delta',
         amount: rawAmount,
         description: descInput.value,
         txn_date: dateInput.value,
@@ -640,6 +650,20 @@ function buildAssignSelect(lineId, skipHint) {
   return sel;
 }
 
+function buildTypeSelect(lineId, savedType) {
+  const sel = document.createElement('select');
+  sel.dataset.lineId = lineId;
+  sel.dataset.role = 'txn-type';
+  sel.title = 'Add/subtract adds this line on top of last month\'s balance. ' +
+    'Set balance to replaces it outright — use this for a statement that reports one ending balance.';
+  sel.style.cssText = 'width:100%;background:var(--bg);border:1px solid var(--border);' +
+    'border-radius:6px;padding:6px 10px;color:var(--text);font-size:0.85rem;cursor:pointer';
+  sel.appendChild(new Option('Add/subtract', 'delta'));
+  sel.appendChild(new Option('Set balance to', 'absolute'));
+  sel.value = savedType === 'absolute' ? 'absolute' : 'delta';
+  return sel;
+}
+
 function sourceBadge(source) {
   const badge = document.createElement('span');
   badge.textContent = source === 'llm' ? 'AI' : (source === 'csv' ? 'CSV' : 'auto');
@@ -678,10 +702,15 @@ function renderImportLines(lines) {
     tdAssign.style.cssText = 'padding:6px 16px 6px 8px;min-width:180px';
     tdAssign.appendChild(buildAssignSelect(line.id, line.skip_hint));
 
+    const tdType = document.createElement('td');
+    tdType.style.cssText = 'padding:6px 16px 6px 8px;min-width:150px';
+    tdType.appendChild(buildTypeSelect(line.id, line.type));
+
     tr.appendChild(tdDesc);
     tr.appendChild(tdDate);
     tr.appendChild(tdAmt);
     tr.appendChild(tdAssign);
+    tr.appendChild(tdType);
     tbody.appendChild(tr);
   });
 }
@@ -738,9 +767,10 @@ document.getElementById('apply-btn').addEventListener('click', async () => {
 
   const lines = [];
   document.querySelectorAll('#import-tbody tr').forEach(tr => {
-    const sel    = tr.querySelector('select');
-    const tdDesc = tr.querySelector('td:nth-child(1)');
-    const tdAmt  = tr.querySelector('td:nth-child(3)');
+    const sel     = tr.querySelector('select');
+    const typeSel = tr.querySelector('select[data-role="txn-type"]');
+    const tdDesc  = tr.querySelector('td:nth-child(1)');
+    const tdAmt   = tr.querySelector('td:nth-child(3)');
     if (!sel || !tdDesc || !tdAmt) return;
     const key  = sel.value;
     const acct = key !== '__skip__' ? allActiveAccounts.find(a => a.key === key) : null;
@@ -751,6 +781,7 @@ document.getElementById('apply-btn').addEventListener('click', async () => {
       raw: tdAmt.textContent,
       account_key: key,
       account_label: acct?.label || null,
+      type: typeSel && typeSel.value === 'absolute' ? 'absolute' : 'delta',
       date: orig.date ?? null,
       direction: orig.direction ?? null,
       source: orig.source ?? null,
@@ -936,10 +967,15 @@ function renderSavedImportLines(lines) {
     if (sel.querySelector(`option[value="${CSS.escape(savedKey)}"]`)) sel.value = savedKey;
     tdAssign.appendChild(sel);
 
+    const tdType = document.createElement('td');
+    tdType.style.cssText = 'padding:6px 16px 6px 8px;min-width:150px';
+    tdType.appendChild(buildTypeSelect(i, line.type));
+
     tr.appendChild(tdDesc);
     tr.appendChild(tdDate);
     tr.appendChild(tdAmt);
     tr.appendChild(tdAssign);
+    tr.appendChild(tdType);
     tbody.appendChild(tr);
   });
 }

@@ -105,6 +105,27 @@ def test_create_import_snapshot_skips_invalid_lines(client, db_conn):
     assert count == 1  # only the one valid, assigned line
 
 
+def test_create_import_snapshot_absolute_type_ignores_prior_balance(client, db_conn):
+    """A line saved with type='absolute' sets the balance outright, not on top of last month's."""
+    client.post("/api/months/2024-01/transactions", json={"account_key": "checking", "type": "delta", "amount": "500"})
+
+    lines = [{"desc": "Ending balance", "amount": 250.0, "account_key": "checking", "type": "absolute"}]
+    resp = client.post("/api/import-snapshots", json={"month": "2024-02", "filename": "feb.csv", "lines": lines})
+    body = resp.get_json()
+
+    assert resp.status_code == 200
+    assert body["updated_balances"]["checking"] == 250.0  # not 500 + 250
+    row = db_conn.execute("SELECT type FROM account_transactions WHERE month_date = '2024-02-29'").fetchone()
+    assert row["type"] == "absolute"
+
+
+def test_create_import_snapshot_defaults_to_delta_type(client, db_conn):
+    lines = [{"desc": "Coffee", "amount": 5.0, "account_key": "checking"}]
+    client.post("/api/import-snapshots", json={"month": "2024-01", "filename": "jan.csv", "lines": lines})
+    row = db_conn.execute("SELECT type FROM account_transactions").fetchone()
+    assert row["type"] == "delta"
+
+
 def test_get_import_snapshots_linked_flag(client):
     lines = [{"desc": "Coffee", "amount": 5.0, "account_key": "checking"}]
     client.post("/api/import-snapshots", json={"month": "2024-01", "filename": "jan.csv", "lines": lines})

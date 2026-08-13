@@ -73,10 +73,13 @@ def parse_statement():
 def create_import_snapshot():
     """Save a previewed statement import as a permanent import_snapshots row.
 
-    Also inserts one `account_transactions` row (type='delta',
-    source='import') per assigned (non-"__skip__") line, auto-creating the
-    month's monthly_snapshots row if needed, then recomputes every affected
-    account's cached balances forward from this month.
+    Also inserts one `account_transactions` row (source='import') per
+    assigned (non-"__skip__") line, auto-creating the month's
+    monthly_snapshots row if needed, then recomputes every affected account's
+    cached balances forward from this month. Each line's `type` controls
+    whether it's added on top of the running balance ('delta', the default)
+    or replaces it outright ('absolute') - e.g. for a statement that reports
+    a single ending balance rather than a list of transactions.
 
     Returns:
         JSON `{"ok": True, "updated_balances": {...}, "net_worth": ...}` on
@@ -117,11 +120,12 @@ def create_import_snapshot():
         amount = line.get("amount")
         if not key or key == "__skip__" or key not in valid_keys or amount is None:
             continue
+        txn_type = "absolute" if line.get("type") == "absolute" else "delta"
         conn.execute(
             "INSERT INTO account_transactions "
             "(account_key, month_date, txn_date, description, amount, type, source, import_snapshot_id, created_at) "
-            "VALUES (?, ?, ?, ?, ?, 'delta', 'import', ?, ?)",
-            (key, date_str, line.get("date") or date_str, line.get("desc"), amount, import_id, now),
+            "VALUES (?, ?, ?, ?, ?, ?, 'import', ?, ?)",
+            (key, date_str, line.get("date") or date_str, line.get("desc"), amount, txn_type, import_id, now),
         )
         affected_keys.add(key)
 
