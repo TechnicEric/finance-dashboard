@@ -24,10 +24,12 @@
 <style>
   .form-grid select, .form-grid input { height:44px; box-sizing:border-box; }
   .account-grid { display:grid; grid-template-columns:repeat(auto-fit,minmax(260px,1fr)); gap:16px; }
-  .account-row { background:var(--bg); border:1px solid var(--border); border-radius:8px; padding:12px 14px; }
-  .account-row-head { display:flex; justify-content:space-between; align-items:baseline; gap:8px; margin-bottom:6px; }
+  .account-row { background:var(--bg); border:1px solid var(--border); border-radius:8px; padding:12px 14px;
+      display:flex; flex-direction:column; height:260px; }
+  .account-row-head { display:flex; justify-content:space-between; align-items:baseline; gap:8px; margin-bottom:6px; flex-shrink:0; }
   .account-row-head label { margin-bottom:0; }
   .account-balance { font-family:monospace; font-weight:600; font-size:0.95rem; color:var(--text); white-space:nowrap; }
+  .account-txns { flex:1; min-height:0; overflow-y:auto; }
   .txn-row { border-top:1px solid var(--border); padding:6px 0; }
   .txn-row-main { display:flex; justify-content:space-between; align-items:flex-start; gap:8px; }
   .txn-row-left { min-width:0; }
