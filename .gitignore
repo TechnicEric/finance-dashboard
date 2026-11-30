@@ -43,3 +43,6 @@ data/backups/
 
 # Local-only docs (personal server details)
 DEPLOYMENT.md
+
+# Desktop app (desktop.py) runtime files
+data/desktop.log
