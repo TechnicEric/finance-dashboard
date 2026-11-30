@@ -171,6 +171,29 @@ python app.py
 
 The app runs at `http://localhost:5001`.
 
+### Mac app (click-to-open)
+
+On macOS you can skip the terminal entirely:
+
+```bash
+bash deploy/macos/build_app.sh
+```
+
+This builds `~/Applications/Finance Dashboard.app` (and a Desktop shortcut). Clicking it
+starts the server inside the app and opens the dashboard in its own native window
+(pywebview); quitting the app stops the server. It's a thin launcher: it runs
+`desktop.py` from this repo's `.venv`, so code changes and `git pull`s apply on the next
+launch without rebuilding, and data stays in `data/finances.db`. It's built with py2app in alias mode, so
+the Dock shows its own name and icon. Rebuild only if the repo or `.venv` moves, or the
+icon (`deploy/macos/icon.svg`) or `requirements-desktop.txt` changes.
+
+- Serves on `127.0.0.1:5002` only (override with `FINANCE_DESKTOP_PORT`), so it can run
+  alongside `python app.py` on 5001. Use `python app.py` when you want iPhone access.
+- Server output and startup errors go to `data/desktop.log`. The window's
+  localStorage (projection assumptions) persists in
+  `~/Library/WebKit/local.finance-dashboard`.
+- Charts load Plotly from a CDN, so they need an internet connection.
+
 ### Configuration
 
 Configuration is via a `.env` file (not committed) or environment variables. Both are
@@ -195,6 +218,7 @@ or generate a dataset and restore it through the app's Backup → Restore UI.
 
 ```
 app.py                  Flask app factory: creates the app, registers routes/ blueprints, runs the dev server
+desktop.py              Mac desktop entry point: Flask in a thread + a pywebview window (see Mac app)
 db.py                    DB connection setup + query helpers shared across blueprints
 routes/
   dashboard.py            GET /, GET /projected
@@ -223,6 +247,7 @@ data/                     SQLite database + backups (gitignored — real financi
 deploy/
   gunicorn.conf.py        Production WSGI server config
   deploy.sh               Deployment script
+  macos/build_app.sh      Builds the "Finance Dashboard.app" launcher (setup_app.py, icon.svg)
   DEPLOYMENT.md           Local-only deployment notes (gitignored)
 .github/workflows/ci.yml Runs pytest+ruff and vitest on every push/PR
 package.json              Vitest dev dependency + `npm test` script

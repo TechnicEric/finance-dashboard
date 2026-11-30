@@ -18,6 +18,14 @@ python app.py
 
 Dev server runs at `http://localhost:5001` (`app.py`, bottom of file).
 
+Mac desktop app: `bash deploy/macos/build_app.sh` builds `~/Applications/Finance
+Dashboard.app`, a py2app alias-mode launcher (`deploy/macos/setup_app.py`) that runs `desktop.py` from this repo's `.venv`
+(werkzeug server on `127.0.0.1:5002` in a thread + a pywebview window; closing the
+window stops the server). Desktop-only deps (pywebview/PyObjC) are in
+`requirements-desktop.txt`, kept out of `requirements.txt` so the Linux deploy and CI
+don't need them — keep `import webview` inside `desktop.main()` so tests can import
+the module. The port must stay fixed: `projected.html`'s localStorage is per-origin.
+
 Lint/format with Ruff (config in `pyproject.toml`): `ruff check .` (`--fix` to
 autofix) and `ruff format .`. Run `pre-commit install` once to have both run
 automatically on `git commit` — pre-commit only lints/formats, it does not run

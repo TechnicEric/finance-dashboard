@@ -1,0 +1,7 @@
+# macOS desktop app only (see desktop.py / deploy/macos/build_app.sh).
+# Kept out of requirements.txt so the Linux server deploy and CI skip macOS-only PyObjC.
+-r requirements.txt
+pywebview==6.2.1
+py2app==0.28.10
+# py2app 0.28 still imports pkg_resources, which setuptools 81+ removed.
+setuptools<81
